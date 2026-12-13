@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FisCatNeonSimulator.Core/FisCatNeonSimulator.Core.csproj" />
+    <Project Path="src/FisCatNeonSimulator/FisCatNeonSimulator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FisCatNeonSimulator.Tests/FisCatNeonSimulator.Tests.csproj" />
+  </Folder>
+</Solution>
