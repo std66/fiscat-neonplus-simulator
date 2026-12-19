@@ -13,6 +13,9 @@ public partial class MainWindow : Window
     private const int PowerKeyNumber = 33;
     private const int UpMenuKeyNumber = 7;
     private const int DownMenuKeyNumber = 15;
+    private const int CorrectionKeyNumber = 25;
+    private const int DecimalSeparatorKeyNumber = 36;
+    private const int ConfirmKeyNumber = 40;
 
     private static readonly Brush PoweredOffBrush = CreateFrozenBrush(6, 27, 70);
     private static readonly Brush BacklitBrush = CreateFrozenBrush(30, 133, 220);
@@ -61,9 +64,71 @@ public partial class MainWindow : Window
 
     private void KeyboardKey_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: KeyboardKey key } ||
-            _stateMachine.State != RegisterState.StartupMenu)
+        if (sender is not Button { DataContext: KeyboardKey key })
         {
+            return;
+        }
+
+        if (key.Number == PowerKeyNumber)
+        {
+            if (_stateMachine.CancelDayOpening())
+            {
+                UpdateDisplay();
+            }
+
+            return;
+        }
+
+        if (_stateMachine.State == RegisterState.DayOpeningAmountEntry &&
+            TryGetAmountKeyDigit(key.Number, out var digit))
+        {
+            if (digit == 10)
+            {
+                _stateMachine.InputAmountDoubleZero();
+            }
+            else
+            {
+                _stateMachine.InputAmountDigit(digit);
+            }
+
+            ShowAmountInputLimitMessageIfNeeded();
+            UpdateDisplay();
+            return;
+        }
+
+        if (_stateMachine.State == RegisterState.DayOpeningAmountEntry)
+        {
+            if (key.Number == CorrectionKeyNumber)
+            {
+                _stateMachine.CorrectAmountInput();
+            }
+            else if (key.Number == DecimalSeparatorKeyNumber)
+            {
+                _stateMachine.InputAmountDecimalSeparator();
+            }
+            else if (key.Number == ConfirmKeyNumber)
+            {
+                try
+                {
+                    _stateMachine.ApproveDayOpeningAmount();
+                }
+                catch (AmountLimitExceededException)
+                {
+                    MessageBox.Show(
+                        this,
+                        AmountLimitExceededException.UserMessage,
+                        "Összegkorlát",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                }
+            }
+            else
+            {
+                return;
+            }
+
+            ShowAmountInputLimitMessageIfNeeded();
+            UpdateDisplay();
             return;
         }
 
@@ -74,6 +139,19 @@ public partial class MainWindow : Window
                 break;
             case DownMenuKeyNumber:
                 _stateMachine.MoveSelectionDown();
+                break;
+            case ConfirmKeyNumber:
+                if (_stateMachine.ShouldWarnAboutSkippedChange)
+                {
+                    MessageBox.Show(
+                        this,
+                        RegisterStateMachine.InitialNoWarningMessage,
+                        "Figyelmeztetés",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+
+                _stateMachine.ActivateCurrentSelection();
                 break;
             default:
                 return;
@@ -110,20 +188,65 @@ public partial class MainWindow : Window
         return sender is Button { DataContext: KeyboardKey { IsPowerKey: true } };
     }
 
+    private static bool TryGetAmountKeyDigit(int keyNumber, out int digit)
+    {
+        digit = keyNumber switch
+        {
+            10 => 7,
+            11 => 8,
+            12 => 9,
+            18 => 4,
+            19 => 5,
+            20 => 6,
+            26 => 1,
+            27 => 2,
+            28 => 3,
+            34 => 0,
+            35 => 10,
+            _ => -1
+        };
+        return digit >= 0;
+    }
+
+    private void ShowAmountInputLimitMessageIfNeeded()
+    {
+        if (_stateMachine.AmountInputDialog?.LastOperationHitCharacterLimit == true)
+        {
+            MessageBox.Show(
+                this,
+                NumberInputDialog.CharacterLimitMessage,
+                "Beviteli korlát",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
     private void UpdateDisplay()
     {
-        var isPoweredOn = _stateMachine.State == RegisterState.StartupMenu;
+        var isPoweredOn = _stateMachine.State != RegisterState.PoweredOff;
         var displayBrush = isPoweredOn ? BacklitBrush : PoweredOffBrush;
         RegisterDisplay.Background = displayBrush;
         RegisterDisplay.ItemsSource = _stateMachine.DisplayLines
-            .Select(line => new DisplayLineView(
-                line.Text,
-                line.IsSelected ? Brushes.White : displayBrush,
-                line.IsSelected ? displayBrush : Brushes.White))
+            .Select(line =>
+            {
+                var isSplit = line.SelectionStart.HasValue && line.SelectionLength > 0;
+                var isSelected = line.IsSelected;
+                return new DisplayLineView(
+                    line.Text,
+                    isSelected ? Brushes.White : displayBrush,
+                    isSelected ? displayBrush : Brushes.White,
+                    isSplit,
+                    CreateDisplaySegment(line, 0, displayBrush),
+                    CreateDisplaySegment(line, RegisterStateMachine.DisplayColumns / 2, displayBrush));
+            })
             .ToArray();
-        DisplayStateText.Text = isPoweredOn
-            ? "BEKAPCSOLVA · HÁTTÉRVILÁGÍTÁS"
-            : "KIKAPCSOLVA";
+        ReceiptTextBox.Text = _stateMachine.ActiveBusinessDay?.Receipt.Render() ?? string.Empty;
+        DisplayStateText.Text = _stateMachine.State switch
+        {
+            RegisterState.PoweredOff => "KIKAPCSOLVA",
+            RegisterState.Normal => "NORMÁL ÁLLAPOT · TESZT · FORINT",
+            _ => "BEKAPCSOLVA · HÁTTÉRVILÁGÍTÁS"
+        };
     }
 
     private static Brush CreateFrozenBrush(byte red, byte green, byte blue)
@@ -131,6 +254,22 @@ public partial class MainWindow : Window
         var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
         brush.Freeze();
         return brush;
+    }
+
+    private static DisplaySegmentView CreateDisplaySegment(
+        RegisterDisplayLine line,
+        int startColumn,
+        Brush defaultBrush)
+    {
+        var length = RegisterStateMachine.DisplayColumns / 2;
+        var isSelected = line.SelectionStart is int selectionStart &&
+            selectionStart < startColumn + length &&
+            selectionStart + line.SelectionLength > startColumn;
+
+        return new DisplaySegmentView(
+            line.Text.Substring(startColumn, length),
+            isSelected ? Brushes.White : defaultBrush,
+            isSelected ? defaultBrush : Brushes.White);
     }
 
     private static IReadOnlyList<KeyboardKey> CreateKeyboardKeys()
@@ -158,5 +297,12 @@ public partial class MainWindow : Window
     }
 
     private sealed record KeyboardKey(ImageSource Image, string Label, int Number, bool IsPowerKey);
-    private sealed record DisplayLineView(string Text, Brush Background, Brush Foreground);
+    private sealed record DisplaySegmentView(string Text, Brush Background, Brush Foreground);
+    private sealed record DisplayLineView(
+        string Text,
+        Brush Background,
+        Brush Foreground,
+        bool IsSplit,
+        DisplaySegmentView Left,
+        DisplaySegmentView Right);
 }
