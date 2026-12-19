@@ -52,7 +52,7 @@
                             BorderThickness="2"
                             CornerRadius="10">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="KEZELŐI KIJELZŐ · 4 × 16"
+                            <TextBlock Text="KEZELŐI KIJELZŐ"
                                        Margin="0,0,0,10"
                                        HorizontalAlignment="Center"
                                        FontSize="13"
@@ -71,15 +71,50 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="{Binding Background}"
-                                                Padding="8,0">
-                                            <TextBlock Text="{Binding Text}"
-                                                       VerticalAlignment="Center"
-                                                       FontFamily="Consolas"
-                                                       FontSize="23"
-                                                       TextWrapping="NoWrap"
-                                                       Foreground="{Binding Foreground}" />
-                                        </Border>
+                                        <Grid>
+                                            <Border x:Name="FullLine"
+                                                    Background="{Binding Background}"
+                                                    Padding="8,0">
+                                                <TextBlock Text="{Binding Text}"
+                                                           VerticalAlignment="Center"
+                                                           FontFamily="Consolas"
+                                                           FontSize="23"
+                                                           TextWrapping="NoWrap"
+                                                           Foreground="{Binding Foreground}" />
+                                            </Border>
+                                            <Grid x:Name="SplitLine"
+                                                  Visibility="Collapsed">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{Binding Left.Background}"
+                                                        Padding="8,0,0,0">
+                                                    <TextBlock Text="{Binding Left.Text}"
+                                                               VerticalAlignment="Center"
+                                                               FontFamily="Consolas"
+                                                               FontSize="23"
+                                                               TextWrapping="NoWrap"
+                                                               Foreground="{Binding Left.Foreground}" />
+                                                </Border>
+                                                <Border Grid.Column="1"
+                                                        Background="{Binding Right.Background}"
+                                                        Padding="8,0,0,0">
+                                                    <TextBlock Text="{Binding Right.Text}"
+                                                               VerticalAlignment="Center"
+                                                               FontFamily="Consolas"
+                                                               FontSize="23"
+                                                               TextWrapping="NoWrap"
+                                                               Foreground="{Binding Right.Foreground}" />
+                                                </Border>
+                                            </Grid>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsSplit}" Value="True">
+                                                <Setter TargetName="FullLine" Property="Visibility" Value="Collapsed" />
+                                                <Setter TargetName="SplitLine" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -95,7 +130,7 @@
 
                     <TextBlock Grid.Row="1"
                                Margin="0,18,0,8"
-                               Text="BILLENTYŰZET · 5 × 8"
+                               Text="BILLENTYŰZET"
                                FontSize="13"
                                FontWeight="SemiBold"
                                Foreground="#344154" />
@@ -146,7 +181,7 @@
                                    FontSize="13"
                                    FontWeight="SemiBold"
                                    Foreground="#344154" />
-                        <TextBlock Text="ESC/POS · 57 mm papír"
+                        <TextBlock Text="57 mm papír"
                                    Margin="0,3,0,0"
                                    FontSize="12"
                                    Foreground="#687587" />
@@ -157,7 +192,7 @@
                             BorderBrush="#D7D1C4"
                             BorderThickness="1">
                         <TextBox x:Name="ReceiptTextBox"
-                                 Width="216"
+                                 Width="280"
                                  MinHeight="400"
                                  Padding="6"
                                  FontFamily="Consolas"
@@ -166,7 +201,7 @@
                                  AcceptsReturn="True"
                                  IsReadOnly="True"
                                  IsTabStop="False"
-                                 HorizontalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled"
                                  VerticalScrollBarVisibility="Auto"
                                  BorderThickness="0"
                                  Background="#FFFDF8"

@@ -3,5 +3,9 @@ namespace FisCatNeonSimulator.Core;
 public enum RegisterState
 {
     PoweredOff,
-    StartupMenu
+    StartupMenu,
+    DayOpeningConfirmation,
+    DayOpeningCurrencySelection,
+    DayOpeningAmountEntry,
+    Normal
 }
