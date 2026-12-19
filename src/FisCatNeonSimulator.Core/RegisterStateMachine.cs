@@ -10,31 +10,21 @@ public sealed class RegisterStateMachine
             .Repeat(new RegisterDisplayLine(new string(' ', DisplayColumns), false), DisplayRows)
             .ToArray());
 
-    private static readonly IReadOnlyList<string> StartupMenuItems =
-        Array.AsReadOnly(new[]
-        {
-            FormatLine("Napnyitás"),
-            FormatLine("P mód"),
-            FormatLine("S mód"),
-            FormatLine("Infó"),
-            FormatLine("Újraindítás")
-        });
+    private readonly MenuDialog _startupMenu = new(
+        new[] { "Napnyitás", "P mód", "S mód", "Infó", "Újraindítás" },
+        DisplayRows);
 
     public RegisterState State { get; private set; } = RegisterState.PoweredOff;
 
-    public int SelectedMenuItemIndex { get; private set; }
-
-    private int DisplayStartIndex { get; set; }
+    public int SelectedMenuItemIndex => _startupMenu.SelectedItemIndex;
 
     public IReadOnlyList<RegisterDisplayLine> DisplayLines =>
         State == RegisterState.PoweredOff
             ? PoweredOffDisplay
-            : StartupMenuItems
-                .Skip(DisplayStartIndex)
-                .Take(DisplayRows)
-                .Select((text, index) => new RegisterDisplayLine(
-                    text,
-                    index + DisplayStartIndex == SelectedMenuItemIndex))
+            : _startupMenu.VisibleItems
+                .Select(item => new RegisterDisplayLine(
+                    FormatLine(item.Text),
+                    item.IsSelected))
                 .ToArray();
 
     public void HoldPowerKey()
@@ -42,32 +32,22 @@ public sealed class RegisterStateMachine
         State = State == RegisterState.PoweredOff
             ? RegisterState.StartupMenu
             : RegisterState.PoweredOff;
-        SelectedMenuItemIndex = 0;
-        DisplayStartIndex = 0;
+        _startupMenu.ResetSelection();
     }
 
     public void MoveSelectionUp()
     {
-        if (State == RegisterState.StartupMenu && SelectedMenuItemIndex > 0)
+        if (State == RegisterState.StartupMenu)
         {
-            SelectedMenuItemIndex--;
-            if (SelectedMenuItemIndex < DisplayStartIndex)
-            {
-                DisplayStartIndex--;
-            }
+            _startupMenu.MoveSelectionUp();
         }
     }
 
     public void MoveSelectionDown()
     {
-        if (State == RegisterState.StartupMenu &&
-            SelectedMenuItemIndex < StartupMenuItems.Count - 1)
+        if (State == RegisterState.StartupMenu)
         {
-            SelectedMenuItemIndex++;
-            if (SelectedMenuItemIndex >= DisplayStartIndex + DisplayRows)
-            {
-                DisplayStartIndex++;
-            }
+            _startupMenu.MoveSelectionDown();
         }
     }
 
