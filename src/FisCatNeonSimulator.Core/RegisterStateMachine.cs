@@ -15,6 +15,7 @@ public sealed class RegisterStateMachine
         {
             FormatLine("Napnyitás"),
             FormatLine("P mód"),
+            FormatLine("S mód"),
             FormatLine("Infó"),
             FormatLine("Újraindítás")
         });
@@ -23,13 +24,17 @@ public sealed class RegisterStateMachine
 
     public int SelectedMenuItemIndex { get; private set; }
 
+    private int DisplayStartIndex { get; set; }
+
     public IReadOnlyList<RegisterDisplayLine> DisplayLines =>
         State == RegisterState.PoweredOff
             ? PoweredOffDisplay
             : StartupMenuItems
+                .Skip(DisplayStartIndex)
+                .Take(DisplayRows)
                 .Select((text, index) => new RegisterDisplayLine(
                     text,
-                    index == SelectedMenuItemIndex))
+                    index + DisplayStartIndex == SelectedMenuItemIndex))
                 .ToArray();
 
     public void HoldPowerKey()
@@ -38,6 +43,7 @@ public sealed class RegisterStateMachine
             ? RegisterState.StartupMenu
             : RegisterState.PoweredOff;
         SelectedMenuItemIndex = 0;
+        DisplayStartIndex = 0;
     }
 
     public void MoveSelectionUp()
@@ -45,6 +51,10 @@ public sealed class RegisterStateMachine
         if (State == RegisterState.StartupMenu && SelectedMenuItemIndex > 0)
         {
             SelectedMenuItemIndex--;
+            if (SelectedMenuItemIndex < DisplayStartIndex)
+            {
+                DisplayStartIndex--;
+            }
         }
     }
 
@@ -54,6 +64,10 @@ public sealed class RegisterStateMachine
             SelectedMenuItemIndex < StartupMenuItems.Count - 1)
         {
             SelectedMenuItemIndex++;
+            if (SelectedMenuItemIndex >= DisplayStartIndex + DisplayRows)
+            {
+                DisplayStartIndex++;
+            }
         }
     }
 

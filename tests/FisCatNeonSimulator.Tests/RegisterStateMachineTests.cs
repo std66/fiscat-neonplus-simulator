@@ -28,7 +28,7 @@ public class RegisterStateMachineTests
 
         Assert.Equal(RegisterState.StartupMenu, stateMachine.State);
         Assert.Equal(
-            new[] { "Napnyitás", "P mód", "Infó", "Újraindítás" }
+            new[] { "Napnyitás", "P mód", "S mód", "Infó" }
                 .Select(text => text.PadRight(RegisterStateMachine.DisplayColumns)),
             stateMachine.DisplayLines.Select(line => line.Text));
         Assert.True(stateMachine.DisplayLines[0].IsSelected);
@@ -77,8 +77,49 @@ public class RegisterStateMachineTests
             stateMachine.MoveSelectionDown();
         }
 
-        Assert.Equal(RegisterStateMachine.DisplayRows - 1, stateMachine.SelectedMenuItemIndex);
+        Assert.Equal(4, stateMachine.SelectedMenuItemIndex);
         Assert.True(stateMachine.DisplayLines[^1].IsSelected);
+    }
+
+    [Fact]
+    public void MovingToLastMenuItemScrollsDisplayDownByOneLine()
+    {
+        var stateMachine = new RegisterStateMachine();
+        stateMachine.HoldPowerKey();
+
+        for (var index = 0; index < 4; index++)
+        {
+            stateMachine.MoveSelectionDown();
+        }
+
+        Assert.Equal(
+            new[] { "P mód", "S mód", "Infó", "Újraindítás" }
+                .Select(text => text.PadRight(RegisterStateMachine.DisplayColumns)),
+            stateMachine.DisplayLines.Select(line => line.Text));
+        Assert.True(stateMachine.DisplayLines[^1].IsSelected);
+    }
+
+    [Fact]
+    public void MovingUpFromLastMenuItemScrollsDisplayBack()
+    {
+        var stateMachine = new RegisterStateMachine();
+        stateMachine.HoldPowerKey();
+
+        for (var index = 0; index < 4; index++)
+        {
+            stateMachine.MoveSelectionDown();
+        }
+
+        for (var index = 0; index < 4; index++)
+        {
+            stateMachine.MoveSelectionUp();
+        }
+
+        Assert.Equal(
+            new[] { "Napnyitás", "P mód", "S mód", "Infó" }
+                .Select(text => text.PadRight(RegisterStateMachine.DisplayColumns)),
+            stateMachine.DisplayLines.Select(line => line.Text));
+        Assert.True(stateMachine.DisplayLines[0].IsSelected);
     }
 
     [Fact]
