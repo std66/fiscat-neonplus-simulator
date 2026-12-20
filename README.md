@@ -2,6 +2,8 @@
 
 Gyakorlási célú, Windowsos WPF alkalmazás a FisCat Neon+ pénztárgép működésének szimulálására. A hardverfelület és az alapállapotok elkészültek; a további pénztárgép-funkciók fejlesztés alatt állnak.
 
+![FisCat Neon+ pénztárgép-szimulátor képernyőkép](docs/img/readme_screenshot.png)
+
 ## Követelmények
 
 - Windows
