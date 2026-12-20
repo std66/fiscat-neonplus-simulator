@@ -4,7 +4,7 @@ namespace FisCatNeonSimulator.Core;
 
 public static class DayOpeningReceiptGenerator
 {
-    public const int MaximumLineLength = 32;
+    public const int MaximumLineLength = ReceiptHeader.MaximumLineLength;
 
     public static ReceiptSnapshot Generate(
         DayOpeningDraft draft,
@@ -12,13 +12,8 @@ public static class DayOpeningReceiptGenerator
     {
         ArgumentNullException.ThrowIfNull(draft);
 
-        var lines = new List<string>
+        var lines = new List<string>(ReceiptHeader.BusinessLines)
         {
-            CenterLine("MOZGÓBOLT TESZT KFT."),
-            CenterLine("1142, BUDAPEST FUTRINKA UTCA 2"),
-            CenterLine("MOZGÓBOLT TESZT KFT."),
-            CenterLine(", MOZGÓBOLT"),
-            CenterLine("ADÓSZÁM:44444444-5-13"),
             string.Empty,
             CenterLine("-----NEM ADÓÜGYI BIZONYLAT-----"),
             string.Empty,

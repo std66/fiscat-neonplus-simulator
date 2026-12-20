@@ -17,8 +17,15 @@ public class DayOpeningReceiptGeneratorTests
 
         Assert.All(receipt.Lines, line =>
             Assert.True(line.Length <= DayOpeningReceiptGenerator.MaximumLineLength));
-        Assert.Equal(Centered("MOZGÓBOLT TESZT KFT."), receipt.Lines[0]);
-        Assert.Equal(Centered("1142, BUDAPEST FUTRINKA UTCA 2"), receipt.Lines[1]);
+        Assert.Equal(
+            [
+                Centered("MOZGÓBOLT TESZT KFT."),
+                Centered("1142, BUDAPEST FUTRINKA UTCA 2"),
+                Centered("MOZGÓBOLT TESZT KFT."),
+                Centered(", MOZGÓBOLT"),
+                Centered("ADÓSZÁM:44444444-5-13")
+            ],
+            receipt.Lines.Take(ReceiptHeader.BusinessLines.Count));
         Assert.Equal(Centered("-----NEM ADÓÜGYI BIZONYLAT-----"), receipt.Lines[6]);
         Assert.Equal(new string('*', DayOpeningReceiptGenerator.MaximumLineLength), receipt.Lines[8]);
         Assert.Equal(Centered("NAPNYITÁS"), receipt.Lines[9]);
