@@ -4,6 +4,7 @@ public enum RegisterState
 {
     PoweredOff,
     StartupMenu,
+    Restarting,
     DayOpeningConfirmation,
     DayOpeningCurrencySelection,
     DayOpeningAmountEntry,
