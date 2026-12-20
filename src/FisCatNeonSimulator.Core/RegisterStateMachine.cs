@@ -46,6 +46,9 @@ public sealed class RegisterStateMachine
     public RegisterState State { get; private set; } = RegisterState.PoweredOff;
 
     public int SelectedMenuItemIndex => _startupMenu.SelectedItemIndex;
+    public bool IsRestartSelected =>
+        State == RegisterState.StartupMenu &&
+        _startupMenu.SelectedItemIndex == _startupMenu.Items.Count - 1;
     public DayOpeningDraft? DayOpeningDraft => _dayOpeningDraft;
     public ConfirmationDialog? ConfirmationDialog => _confirmationDialog;
     public NumberInputDialog? AmountInputDialog => _amountInputDialog;
@@ -58,7 +61,7 @@ public sealed class RegisterStateMachine
     public IReadOnlyList<RegisterDisplayLine> DisplayLines =>
         State switch
         {
-            RegisterState.PoweredOff => PoweredOffDisplay,
+            RegisterState.PoweredOff or RegisterState.Restarting => PoweredOffDisplay,
             RegisterState.DayOpeningConfirmation => _confirmationDialog!.DisplayLines,
             RegisterState.DayOpeningCurrencySelection => _currencyMenu!.VisibleItems
                 .Select(item => new RegisterDisplayLine(FormatLine(item.Text), item.IsSelected))
@@ -75,6 +78,11 @@ public sealed class RegisterStateMachine
 
     public void HoldPowerKey()
     {
+        if (State == RegisterState.Restarting)
+        {
+            return;
+        }
+
         if (IsDayOpeningInProgress())
         {
             CancelDayOpening();
@@ -141,6 +149,30 @@ public sealed class RegisterStateMachine
 
         _confirmationDialog = new ConfirmationDialog("REGISZTRÁL VÁLTÓT?");
         State = RegisterState.DayOpeningConfirmation;
+        return true;
+    }
+
+    public bool BeginRestart()
+    {
+        if (!IsRestartSelected)
+        {
+            return false;
+        }
+
+        State = RegisterState.Restarting;
+        return true;
+    }
+
+    public bool CompleteRestart()
+    {
+        if (State != RegisterState.Restarting)
+        {
+            return false;
+        }
+
+        _menuFeedback = null;
+        _startupMenu.ResetSelection();
+        State = RegisterState.StartupMenu;
         return true;
     }
 

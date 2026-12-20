@@ -100,6 +100,44 @@ public class RegisterStateMachineTests
     }
 
     [Fact]
+    public void RestartReturnsToStartupMenuAfterTransitionAndPreservesBusinessDayHistory()
+    {
+        var registry = new BusinessDayRegistry();
+        Assert.True(registry.TryBeginOpening(out var draft));
+        Assert.NotNull(draft);
+        Assert.True(registry.TryFinalize(
+            draft,
+            new DateOnly(2026, 12, 20),
+            new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero),
+            RegisterStateMachine.CashierName,
+            new ReceiptSnapshot(new[] { "NAPNYITÁS" }),
+            out _));
+        var stateMachine = new RegisterStateMachine(registry);
+        stateMachine.HoldPowerKey();
+        for (var index = 0; index < 4; index++)
+        {
+            stateMachine.MoveSelectionDown();
+        }
+
+        Assert.True(stateMachine.IsRestartSelected);
+        Assert.True(stateMachine.BeginRestart());
+        Assert.Equal(RegisterState.Restarting, stateMachine.State);
+        Assert.All(stateMachine.DisplayLines, line =>
+            Assert.All(line.Text, character => Assert.Equal(' ', character)));
+        Assert.Single(registry.History);
+        Assert.NotNull(registry.ActiveDay);
+
+        Assert.True(stateMachine.CompleteRestart());
+
+        Assert.Equal(RegisterState.StartupMenu, stateMachine.State);
+        Assert.Equal(0, stateMachine.SelectedMenuItemIndex);
+        Assert.False(stateMachine.IsRestartSelected);
+        Assert.Single(registry.History);
+        Assert.NotNull(registry.ActiveDay);
+        Assert.False(stateMachine.CompleteRestart());
+    }
+
+    [Fact]
     public void MovingUpFromLastMenuItemScrollsDisplayBack()
     {
         var stateMachine = new RegisterStateMachine();

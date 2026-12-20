@@ -1,21 +1,21 @@
-﻿using System.Windows;
+﻿using FisCatNeonSimulator.Core;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using FisCatNeonSimulator.Core;
 
 namespace FisCatNeonSimulator;
 
-public partial class MainWindow : Window
-{
+public partial class MainWindow : Window {
     private const int PowerKeyNumber = 33;
     private const int UpMenuKeyNumber = 7;
     private const int DownMenuKeyNumber = 15;
     private const int CorrectionKeyNumber = 25;
     private const int DecimalSeparatorKeyNumber = 36;
     private const int ConfirmKeyNumber = 40;
+    private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(2);
 
     private static readonly Brush PoweredOffBrush = CreateFrozenBrush(6, 27, 70);
     private static readonly Brush BacklitBrush = CreateFrozenBrush(30, 133, 220);
@@ -39,12 +39,10 @@ public partial class MainWindow : Window
 
     private static readonly IReadOnlyList<KeyboardKey> KeyboardKeys = CreateKeyboardKeys();
 
-    public MainWindow()
-    {
+    public MainWindow() {
         InitializeComponent();
 
-        _powerKeyHoldTimer = new DispatcherTimer
-        {
+        _powerKeyHoldTimer = new DispatcherTimer {
             Interval = TimeSpan.FromSeconds(1)
         };
         _powerKeyHoldTimer.Tick += PowerKeyHoldTimer_Tick;
@@ -53,26 +51,20 @@ public partial class MainWindow : Window
         UpdateDisplay();
     }
 
-    private void KeyboardKey_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (IsPowerKey(sender))
-        {
+    private void KeyboardKey_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) {
+        if (IsPowerKey(sender)) {
             _powerKeyHoldTimer.Stop();
             _powerKeyHoldTimer.Start();
         }
     }
 
-    private void KeyboardKey_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { DataContext: KeyboardKey key })
-        {
+    private async void KeyboardKey_Click(object sender, RoutedEventArgs e) {
+        if (sender is not Button { DataContext: KeyboardKey key }) {
             return;
         }
 
-        if (key.Number == PowerKeyNumber)
-        {
-            if (_stateMachine.CancelDayOpening())
-            {
+        if (key.Number == PowerKeyNumber) {
+            if (_stateMachine.CancelDayOpening()) {
                 UpdateDisplay();
             }
 
@@ -80,14 +72,11 @@ public partial class MainWindow : Window
         }
 
         if (_stateMachine.State == RegisterState.DayOpeningAmountEntry &&
-            TryGetAmountKeyDigit(key.Number, out var digit))
-        {
-            if (digit == 10)
-            {
+            TryGetAmountKeyDigit(key.Number, out var digit)) {
+            if (digit == 10) {
                 _stateMachine.InputAmountDoubleZero();
             }
-            else
-            {
+            else {
                 _stateMachine.InputAmountDigit(digit);
             }
 
@@ -96,24 +85,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_stateMachine.State == RegisterState.DayOpeningAmountEntry)
-        {
-            if (key.Number == CorrectionKeyNumber)
-            {
+        if (_stateMachine.State == RegisterState.DayOpeningAmountEntry) {
+            if (key.Number == CorrectionKeyNumber) {
                 _stateMachine.CorrectAmountInput();
             }
-            else if (key.Number == DecimalSeparatorKeyNumber)
-            {
+            else if (key.Number == DecimalSeparatorKeyNumber) {
                 _stateMachine.InputAmountDecimalSeparator();
             }
-            else if (key.Number == ConfirmKeyNumber)
-            {
-                try
-                {
+            else if (key.Number == ConfirmKeyNumber) {
+                try {
                     _stateMachine.ApproveDayOpeningAmount();
                 }
-                catch (AmountLimitExceededException)
-                {
+                catch (AmountLimitExceededException) {
                     MessageBox.Show(
                         this,
                         AmountLimitExceededException.UserMessage,
@@ -122,8 +105,7 @@ public partial class MainWindow : Window
                         MessageBoxImage.Error);
                 }
             }
-            else
-            {
+            else {
                 return;
             }
 
@@ -132,8 +114,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        switch (key.Number)
-        {
+        switch (key.Number) {
             case UpMenuKeyNumber:
                 _stateMachine.MoveSelectionUp();
                 break;
@@ -141,14 +122,18 @@ public partial class MainWindow : Window
                 _stateMachine.MoveSelectionDown();
                 break;
             case ConfirmKeyNumber:
-                if (_stateMachine.ShouldWarnAboutSkippedChange)
-                {
+                if (_stateMachine.ShouldWarnAboutSkippedChange) {
                     MessageBox.Show(
                         this,
                         RegisterStateMachine.InitialNoWarningMessage,
                         "Figyelmeztetés",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
+                }
+
+                if (_stateMachine.IsRestartSelected && _stateMachine.BeginRestart()) {
+                    await SimulateRestartAsync();
+                    return;
                 }
 
                 _stateMachine.ActivateCurrentSelection();
@@ -160,38 +145,37 @@ public partial class MainWindow : Window
         UpdateDisplay();
     }
 
-    private void KeyboardKey_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (IsPowerKey(sender))
-        {
+    private async Task SimulateRestartAsync() {
+        UpdateDisplay();
+        await Task.Delay(RestartDelay);
+        _stateMachine.CompleteRestart();
+        UpdateDisplay();
+    }
+
+    private void KeyboardKey_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) {
+        if (IsPowerKey(sender)) {
             _powerKeyHoldTimer.Stop();
         }
     }
 
-    private void KeyboardKey_LostMouseCapture(object sender, MouseEventArgs e)
-    {
-        if (IsPowerKey(sender))
-        {
+    private void KeyboardKey_LostMouseCapture(object sender, MouseEventArgs e) {
+        if (IsPowerKey(sender)) {
             _powerKeyHoldTimer.Stop();
         }
     }
 
-    private void PowerKeyHoldTimer_Tick(object? sender, EventArgs e)
-    {
+    private void PowerKeyHoldTimer_Tick(object? sender, EventArgs e) {
         _powerKeyHoldTimer.Stop();
         _stateMachine.HoldPowerKey();
         UpdateDisplay();
     }
 
-    private static bool IsPowerKey(object sender)
-    {
+    private static bool IsPowerKey(object sender) {
         return sender is Button { DataContext: KeyboardKey { IsPowerKey: true } };
     }
 
-    private static bool TryGetAmountKeyDigit(int keyNumber, out int digit)
-    {
-        digit = keyNumber switch
-        {
+    private static bool TryGetAmountKeyDigit(int keyNumber, out int digit) {
+        digit = keyNumber switch {
             10 => 7,
             11 => 8,
             12 => 9,
@@ -208,10 +192,8 @@ public partial class MainWindow : Window
         return digit >= 0;
     }
 
-    private void ShowAmountInputLimitMessageIfNeeded()
-    {
-        if (_stateMachine.AmountInputDialog?.LastOperationHitCharacterLimit == true)
-        {
+    private void ShowAmountInputLimitMessageIfNeeded() {
+        if (_stateMachine.AmountInputDialog?.LastOperationHitCharacterLimit == true) {
             MessageBox.Show(
                 this,
                 NumberInputDialog.CharacterLimitMessage,
@@ -221,14 +203,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateDisplay()
-    {
-        var isPoweredOn = _stateMachine.State != RegisterState.PoweredOff;
+    private void UpdateDisplay() {
+        var isRestarting = _stateMachine.State == RegisterState.Restarting;
+        var isPoweredOn = _stateMachine.State != RegisterState.PoweredOff && !isRestarting;
         var displayBrush = isPoweredOn ? BacklitBrush : PoweredOffBrush;
         RegisterDisplay.Background = displayBrush;
         RegisterDisplay.ItemsSource = _stateMachine.DisplayLines
-            .Select(line =>
-            {
+            .Select(line => {
                 var isSplit = line.SelectionStart.HasValue && line.SelectionLength > 0;
                 var isSelected = line.IsSelected;
                 return new DisplayLineView(
@@ -241,16 +222,15 @@ public partial class MainWindow : Window
             })
             .ToArray();
         ReceiptTextBox.Text = _stateMachine.ActiveBusinessDay?.Receipt.Render() ?? string.Empty;
-        DisplayStateText.Text = _stateMachine.State switch
-        {
+        DisplayStateText.Text = _stateMachine.State switch {
             RegisterState.PoweredOff => "KIKAPCSOLVA",
+            RegisterState.Restarting => "ÚJRAINDÍTÁS...",
             RegisterState.Normal => "NORMÁL ÁLLAPOT · TESZT · FORINT",
-            _ => "BEKAPCSOLVA · HÁTTÉRVILÁGÍTÁS"
+            _ => "BEKAPCSOLVA"
         };
     }
 
-    private static Brush CreateFrozenBrush(byte red, byte green, byte blue)
-    {
+    private static Brush CreateFrozenBrush(byte red, byte green, byte blue) {
         var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
         brush.Freeze();
         return brush;
@@ -259,8 +239,7 @@ public partial class MainWindow : Window
     private static DisplaySegmentView CreateDisplaySegment(
         RegisterDisplayLine line,
         int startColumn,
-        Brush defaultBrush)
-    {
+        Brush defaultBrush) {
         var length = RegisterStateMachine.DisplayColumns / 2;
         var isSelected = line.SelectionStart is int selectionStart &&
             selectionStart < startColumn + length &&
@@ -272,8 +251,7 @@ public partial class MainWindow : Window
             isSelected ? defaultBrush : Brushes.White);
     }
 
-    private static IReadOnlyList<KeyboardKey> CreateKeyboardKeys()
-    {
+    private static IReadOnlyList<KeyboardKey> CreateKeyboardKeys() {
         return KeyboardLabels
             .Select((label, index) => new KeyboardKey(
                 LoadKeyImage(index + 1),
@@ -283,8 +261,7 @@ public partial class MainWindow : Window
             .ToArray();
     }
 
-    private static BitmapImage LoadKeyImage(int keyNumber)
-    {
+    private static BitmapImage LoadKeyImage(int keyNumber) {
         var image = new BitmapImage();
         image.BeginInit();
         image.UriSource = new Uri(
