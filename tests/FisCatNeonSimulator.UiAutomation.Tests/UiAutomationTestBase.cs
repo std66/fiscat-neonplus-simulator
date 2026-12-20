@@ -255,6 +255,63 @@ public abstract class UiAutomationTestBase : WindowTest
         }
     }
 
+    protected bool WaitForRegisterDisplayText(
+        string expectedText,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var display = FindRegisterDisplay();
+            var visibleText = GetRegisterDisplayText(display);
+            if (visibleText.Any(line => line.Contains(expectedText, StringComparison.Ordinal)))
+            {
+                return true;
+            }
+
+            diagnostic = $"A kijelzett szövegek: [{string.Join(", ", visibleText)}].";
+            Thread.Sleep(TimeSpan.FromMilliseconds(50));
+        }
+
+        return false;
+    }
+
+    protected AutomationElement? WaitForTopLevelWindowContainingText(
+        string expectedText,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        const int maximumAttempts = 60;
+        var windowCondition = new PropertyCondition(
+            AutomationElement.ControlTypeProperty,
+            ControlType.Window);
+        for (var attempt = 0; attempt < maximumAttempts; attempt++)
+        {
+            var windows = AutomationElement.RootElement.FindAll(TreeScope.Children, windowCondition);
+            foreach (AutomationElement window in windows)
+            {
+                var textElements = window.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(
+                        AutomationElement.ControlTypeProperty,
+                        ControlType.Text));
+                var visibleText = textElements
+                    .Cast<AutomationElement>()
+                    .Select(element => element.Current.Name)
+                    .ToArray();
+                if (visibleText.Any(text => text.Contains(expectedText, StringComparison.Ordinal)))
+                {
+                    return window;
+                }
+            }
+
+            diagnostic = $"A felső szintű ablakok: [{string.Join(", ", windows.Cast<AutomationElement>().Select(window => window.Current.Name))}].";
+            Thread.Sleep(TimeSpan.FromMilliseconds(50));
+        }
+
+        return null;
+    }
+
     protected AutomationElement? WaitForDisplayState(string expectedState)
     {
         const int maximumAttempts = 60;
@@ -299,6 +356,11 @@ public abstract class UiAutomationTestBase : WindowTest
 
     protected void AssertReceiptIsEmpty()
     {
+        Assert.AreEqual(string.Empty, ReadReceiptText());
+    }
+
+    protected string ReadReceiptText()
+    {
         var receiptTextBox = MainWindow.FindFirst(
             TreeScope.Descendants,
             new PropertyCondition(
@@ -307,7 +369,19 @@ public abstract class UiAutomationTestBase : WindowTest
         Assert.IsNotNull(receiptTextBox, "A blokknyomtató előnézetének meg kell jelennie.");
         var valuePattern = receiptTextBox.GetCurrentPattern(ValuePattern.Pattern) as ValuePattern;
         Assert.IsNotNull(valuePattern, "A blokk előnézetének UI Automation Value mintát kell biztosítania.");
-        Assert.AreEqual(string.Empty, valuePattern.Current.Value);
+        return valuePattern.Current.Value;
+    }
+
+    private static string[] GetRegisterDisplayText(AutomationElement display)
+    {
+        var textElements = display.FindAll(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+        return textElements
+            .Cast<AutomationElement>()
+            .Select(element => element.Current.Name.Trim())
+            .Where(name => name.Length > 0)
+            .ToArray();
     }
 
     private static bool IsBrightColor(uint color)
