@@ -109,7 +109,8 @@ public sealed class BusinessDayRegistry
                     OpeningMode.Forint,
                     entries,
                     registrationFact,
-                    receipt);
+                    receipt,
+                    openingNumber: checked(_history.Count + 1));
 
                 _history.Add(newDay.Id, newDay);
                 _activeDayId = newDay.Id;
@@ -144,6 +145,11 @@ public sealed class BusinessDayRegistry
             }
 
             var active = _history[id];
+            if (active.CurrentSale is not null)
+            {
+                return false;
+            }
+
             if (closedAt < active.OpenedAt)
             {
                 throw new ArgumentOutOfRangeException(nameof(closedAt), "A lezárás nem lehet korábbi a napnyitásnál.");
@@ -152,6 +158,64 @@ public sealed class BusinessDayRegistry
             var closed = active.Close(closedAt);
             _history[id] = closed;
             _activeDayId = null;
+            return true;
+        }
+    }
+
+    public bool TryStartSale(SaleRecord sale)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+
+        lock (_syncRoot)
+        {
+            if (_activeDayId is not Guid id ||
+                sale.IsCompleted ||
+                sale.Number != _history[id].Sales.Count + 1 ||
+                sale.OpenedAt < _history[id].OpenedAt ||
+                _history[id].CurrentSale is not null)
+            {
+                return false;
+            }
+
+            var active = _history[id];
+            _history[id] = active.WithSalesAndReceipt(
+                active.Sales.Append(sale).ToArray(),
+                sale.Receipt);
+            return true;
+        }
+    }
+
+    public bool TryUpdateSale(SaleRecord sale)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+
+        lock (_syncRoot)
+        {
+            if (_activeDayId is not Guid id)
+            {
+                return false;
+            }
+
+            var active = _history[id];
+            var saleIndex = active.Sales.ToList().FindIndex(existing => existing.Id == sale.Id);
+            if (saleIndex < 0)
+            {
+                return false;
+            }
+
+            var existingSale = active.Sales[saleIndex];
+            if (existingSale.IsCompleted ||
+                existingSale.Number != sale.Number ||
+                existingSale.OpenedAt != sale.OpenedAt ||
+                sale.Items.Count < existingSale.Items.Count ||
+                !existingSale.Items.SequenceEqual(sale.Items.Take(existingSale.Items.Count)))
+            {
+                return false;
+            }
+
+            var updatedSales = active.Sales.ToArray();
+            updatedSales[saleIndex] = sale;
+            _history[id] = active.WithSalesAndReceipt(updatedSales, sale.Receipt);
             return true;
         }
     }

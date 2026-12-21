@@ -8,5 +8,6 @@ public enum RegisterState
     DayOpeningConfirmation,
     DayOpeningCurrencySelection,
     DayOpeningAmountEntry,
+    SaleAmountEntry,
     Normal
 }

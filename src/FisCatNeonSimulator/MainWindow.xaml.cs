@@ -15,6 +15,7 @@ public partial class MainWindow : Window {
     private const int CorrectionKeyNumber = 25;
     private const int DecimalSeparatorKeyNumber = 36;
     private const int ConfirmKeyNumber = 40;
+    private const int BankCardKeyNumber = 32;
     private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(2);
 
     private static readonly Brush PoweredOffBrush = CreateFrozenBrush(6, 27, 70);
@@ -32,7 +33,7 @@ public partial class MainWindow : Window {
         "Sztornó / nyugta megszakítása", "4", "5", "6",
         "Gyűjtő 3 / C", "Gyűjtő 8", "Euró", "Pénz ki",
         "Javítás", "1", "2", "3",
-        "Gyűjtő 2 / B", "Gyűjtő 7", "Papírköteg ikon", "Egyenlőség",
+        "Gyűjtő 2 / B", "Gyűjtő 7", "Papírköteg ikon", "Bankkártya",
         "Törlés / be- és kikapcsolás (hosszan nyomva)", "0", "00", "Tizedesvessző",
         "Gyűjtő 1 / A", "Gyűjtő 6", "Részösszeg", "Készpénz összesen"
     ];
@@ -71,13 +72,23 @@ public partial class MainWindow : Window {
             return;
         }
 
-        if (_stateMachine.State == RegisterState.DayOpeningAmountEntry &&
+        if ((_stateMachine.State is RegisterState.DayOpeningAmountEntry or RegisterState.SaleAmountEntry) &&
             TryGetAmountKeyDigit(key.Number, out var digit)) {
             if (digit == 10) {
-                _stateMachine.InputAmountDoubleZero();
+                if (_stateMachine.State == RegisterState.DayOpeningAmountEntry) {
+                    _stateMachine.InputAmountDoubleZero();
+                }
+                else {
+                    _stateMachine.InputSaleAmountDoubleZero();
+                }
             }
             else {
-                _stateMachine.InputAmountDigit(digit);
+                if (_stateMachine.State == RegisterState.DayOpeningAmountEntry) {
+                    _stateMachine.InputAmountDigit(digit);
+                }
+                else {
+                    _stateMachine.InputSaleAmountDigit(digit);
+                }
             }
 
             ShowAmountInputLimitMessageIfNeeded();
@@ -110,6 +121,57 @@ public partial class MainWindow : Window {
             }
 
             ShowAmountInputLimitMessageIfNeeded();
+            UpdateDisplay();
+            return;
+        }
+
+        if (_stateMachine.State == RegisterState.SaleAmountEntry) {
+            if (key.Number == CorrectionKeyNumber) {
+                _stateMachine.CorrectSaleAmountInput();
+            }
+            else if (TryGetCollectorNumber(key.Number, out var collectorNumber)) {
+                try {
+                    _stateMachine.RegisterSaleItem(collectorNumber);
+                }
+                catch (AmountLimitExceededException) {
+                    ShowAmountLimitMessage();
+                }
+            }
+            else {
+                return;
+            }
+
+            UpdateDisplay();
+            return;
+        }
+
+        if (_stateMachine.State == RegisterState.Normal &&
+            TryGetAmountKeyDigit(key.Number, out var saleDigit)) {
+            if (saleDigit == 10) {
+                _stateMachine.InputSaleAmountDoubleZero();
+            }
+            else {
+                _stateMachine.InputSaleAmountDigit(saleDigit);
+            }
+
+            ShowAmountInputLimitMessageIfNeeded();
+            UpdateDisplay();
+            return;
+        }
+
+        if (_stateMachine.State == RegisterState.Normal &&
+            TryGetCollectorNumber(key.Number, out var repeatedCollectorNumber)) {
+            _stateMachine.RegisterSaleItem(repeatedCollectorNumber);
+            UpdateDisplay();
+            return;
+        }
+
+        if (_stateMachine.State == RegisterState.Normal &&
+            (key.Number == ConfirmKeyNumber || key.Number == BankCardKeyNumber)) {
+            _stateMachine.CompleteSale(
+                key.Number == ConfirmKeyNumber
+                    ? SalePaymentMethod.Cash
+                    : SalePaymentMethod.BankCard);
             UpdateDisplay();
             return;
         }
@@ -192,8 +254,25 @@ public partial class MainWindow : Window {
         return digit >= 0;
     }
 
+    private static bool TryGetCollectorNumber(int keyNumber, out int collectorNumber) {
+        collectorNumber = keyNumber switch {
+            37 => 1,
+            29 => 2,
+            21 => 3,
+            13 => 4,
+            5 => 5,
+            38 => 6,
+            30 => 7,
+            22 => 8,
+            14 => 9,
+            6 => 10,
+            _ => 0
+        };
+        return collectorNumber != 0;
+    }
+
     private void ShowAmountInputLimitMessageIfNeeded() {
-        if (_stateMachine.AmountInputDialog?.LastOperationHitCharacterLimit == true) {
+        if (_stateMachine.CurrentAmountInputDialog?.LastOperationHitCharacterLimit == true) {
             MessageBox.Show(
                 this,
                 NumberInputDialog.CharacterLimitMessage,
@@ -201,6 +280,15 @@ public partial class MainWindow : Window {
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
+    }
+
+    private void ShowAmountLimitMessage() {
+        MessageBox.Show(
+            this,
+            AmountLimitExceededException.UserMessage,
+            "Összegkorlát",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
     }
 
     private void UpdateDisplay() {

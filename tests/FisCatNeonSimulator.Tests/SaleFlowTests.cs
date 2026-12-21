@@ -1,0 +1,222 @@
+using FisCatNeonSimulator.Core;
+
+namespace FisCatNeonSimulator.Tests;
+
+public class SaleFlowTests
+{
+    [Fact]
+    public void FirstDigitStartsHufSaleSameCollectorRepeatsAndCorrectionAppliesToNextItem()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(
+            new[] { "Pénztáros:TESZT", string.Empty, string.Empty, "0" },
+            stateMachine.DisplayLines.Select(line => line.Text.Trim()));
+
+        Assert.True(stateMachine.InputSaleAmountDigit(1));
+        Assert.Equal(RegisterState.SaleAmountEntry, stateMachine.State);
+        Assert.Equal("Pénztáros:TESZT", stateMachine.DisplayLines[0].Text.TrimEnd());
+        Assert.True(stateMachine.InputSaleAmountDigit(5));
+        Assert.True(stateMachine.InputSaleAmountDigit(0));
+        Assert.True(stateMachine.InputSaleAmountDigit(0));
+        Assert.True(stateMachine.RegisterSaleItem(3));
+
+        Assert.Equal(RegisterState.Normal, stateMachine.State);
+        Assert.Single(registry.ActiveDay!.Sales);
+        Assert.Equal("GYŰJTŐ3" + "1 500Ft".PadLeft(9), stateMachine.DisplayLines[^1].Text);
+
+        Assert.True(stateMachine.RegisterSaleItem(3));
+        Assert.Equal(2, registry.ActiveDay!.CurrentSale!.Items.Count);
+        Assert.False(stateMachine.RegisterSaleItem(2));
+
+        Assert.True(stateMachine.InputSaleAmountDigit(1));
+        Assert.True(stateMachine.InputSaleAmountDigit(2));
+        Assert.True(stateMachine.CorrectSaleAmountInput());
+        Assert.True(stateMachine.InputSaleAmountDigit(4));
+        Assert.True(stateMachine.RegisterSaleItem(4));
+
+        var sale = Assert.Single(registry.ActiveDay!.Sales);
+        Assert.Equal(new[] { 3, 3, 4 }, sale.Items.Select(item => item.CollectorNumber));
+        Assert.Equal(new[] { 1_500m, 1_500m, 14m }, sale.Items.Select(item => item.Amount.Value));
+        Assert.Equal(3_014m, sale.Subtotal.Value);
+    }
+
+    [Fact]
+    public void CashPaymentRoundsToNearestFiveAndStoresCompletedReceipt()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        AddItem(stateMachine, 3, "2103");
+
+        Assert.True(stateMachine.CompleteSale(SalePaymentMethod.Cash));
+
+        var day = registry.ActiveDay!;
+        var sale = Assert.Single(day.Sales);
+        Assert.True(sale.IsCompleted);
+        Assert.Equal(SalePaymentMethod.Cash, sale.PaymentMethod);
+        Assert.Equal(2_103m, sale.Subtotal.Value);
+        Assert.Contains(day.Receipt.Lines, line =>
+            line.Contains("ÖSSZESEN:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("2 103 Ft", StringComparison.Ordinal));
+        Assert.Contains(day.Receipt.Lines, line =>
+            line.Contains("KÉSZPÉNZ:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("2 105 Ft", StringComparison.Ordinal));
+        Assert.Contains(day.Receipt.Lines, line =>
+            line.Contains("KEREKÍTÉS:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("+2 Ft", StringComparison.Ordinal));
+        Assert.Contains(day.Receipt.Lines, line =>
+            line.Contains("VISSZAJÁRÓ:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("0 Ft", StringComparison.Ordinal));
+        Assert.Contains(day.Receipt.Lines, line =>
+            line.Contains("NYUGTASZÁM:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("0001/000001", StringComparison.Ordinal));
+        Assert.Equal(day.Receipt.Render(), sale.Receipt.Render());
+        Assert.Null(day.CurrentSale);
+        Assert.Equal(RegisterState.Normal, stateMachine.State);
+        Assert.Equal("0", stateMachine.DisplayLines[^1].Text.Trim());
+    }
+
+    [Fact]
+    public void BankCardPaymentDoesNotRoundOrPrintChange()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        AddItem(stateMachine, 10, "1008");
+
+        Assert.True(stateMachine.CompleteSale(SalePaymentMethod.BankCard));
+
+        var receipt = registry.ActiveDay!.Receipt.Lines;
+        Assert.Contains(receipt, line =>
+            line.Contains("BANKKÁRTYA:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("1 008 Ft", StringComparison.Ordinal));
+        Assert.DoesNotContain(receipt, line => line.Contains("KEREKÍTÉS:", StringComparison.Ordinal));
+        Assert.DoesNotContain(receipt, line => line.Contains("VISSZAJÁRÓ:", StringComparison.Ordinal));
+        Assert.Contains(receipt, line =>
+            line.Contains("GYŰJTŐ 10", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("1 008 J00", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(1, -1)]
+    [InlineData(2, -2)]
+    [InlineData(3, 2)]
+    [InlineData(4, 1)]
+    [InlineData(5, 0)]
+    [InlineData(6, -1)]
+    [InlineData(7, -2)]
+    [InlineData(8, 2)]
+    [InlineData(9, 1)]
+    [InlineData(10, 0)]
+    public void CashRoundingUsesTheSpecifiedNearestFiveRules(int total, decimal expectedAdjustment)
+    {
+        Assert.Equal(expectedAdjustment, SaleReceiptGenerator.GetCashRoundingAdjustment(total));
+    }
+
+    [Fact]
+    public void DisplayKeepsOnlyTheMostRecentFourItemsInEntryOrder()
+    {
+        var (_, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        for (var itemNumber = 1; itemNumber <= 5; itemNumber++)
+        {
+            AddItem(stateMachine, itemNumber, itemNumber.ToString());
+        }
+
+        Assert.Equal(
+            Enumerable.Range(2, 4).Select(itemNumber => DisplayItem(itemNumber, itemNumber)),
+            stateMachine.DisplayLines.Select(line => line.Text));
+    }
+
+    [Fact]
+    public void SaleTotalCannotExceedTheSupportedAmountAndPriceCanBeCorrected()
+    {
+        var (_, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        AddItem(stateMachine, 1, "8000000");
+        foreach (var character in "3000000")
+        {
+            Assert.True(stateMachine.InputSaleAmountDigit(character - '0'));
+        }
+
+        Assert.Throws<AmountLimitExceededException>(() => stateMachine.RegisterSaleItem(2));
+        Assert.Equal(RegisterState.SaleAmountEntry, stateMachine.State);
+        Assert.True(stateMachine.CorrectSaleAmountInput());
+        Assert.True(stateMachine.RegisterSaleItem(2));
+
+        Assert.Equal(8_300_000m, stateMachine.ActiveBusinessDay!.CurrentSale!.Subtotal.Value);
+    }
+
+    [Fact]
+    public void ReceiptNumberResetsForEachDayWhileDayOpeningNumberIncrements()
+    {
+        var registry = new BusinessDayRegistry();
+        var (firstRegistry, firstMachine) = OpenBusinessDay(
+            registry,
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        AddItem(firstMachine, 1, "1");
+        Assert.True(firstMachine.CompleteSale(SalePaymentMethod.Cash));
+        AddItem(firstMachine, 2, "2");
+        Assert.True(firstMachine.CompleteSale(SalePaymentMethod.BankCard));
+        Assert.Contains(firstRegistry.ActiveDay!.Receipt.Lines, line =>
+            line.Contains("NYUGTASZÁM:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("0002/000001", StringComparison.Ordinal));
+
+        Assert.True(registry.TryCloseActiveDay(
+            new DateTimeOffset(2026, 12, 21, 14, 0, 0, TimeSpan.FromHours(1))));
+
+        var (_, secondMachine) = OpenBusinessDay(
+            registry,
+            new DateTimeOffset(2026, 12, 21, 14, 0, 0, TimeSpan.Zero));
+        AddItem(secondMachine, 1, "3");
+        Assert.True(secondMachine.CompleteSale(SalePaymentMethod.Cash));
+
+        var secondDay = registry.ActiveDay!;
+        Assert.Equal(2, secondDay.OpeningNumber);
+        Assert.Single(secondDay.Sales);
+        Assert.Contains(secondDay.Receipt.Lines, line =>
+            line.Contains("NYUGTASZÁM:", StringComparison.Ordinal) &&
+            line.TrimEnd().EndsWith("0001/000002", StringComparison.Ordinal));
+    }
+
+    private static (BusinessDayRegistry Registry, RegisterStateMachine StateMachine) OpenBusinessDay(
+        DateTimeOffset utcNow)
+    {
+        return OpenBusinessDay(new BusinessDayRegistry(), utcNow);
+    }
+
+    private static (BusinessDayRegistry Registry, RegisterStateMachine StateMachine) OpenBusinessDay(
+        BusinessDayRegistry registry,
+        DateTimeOffset utcNow)
+    {
+        var stateMachine = new RegisterStateMachine(registry, new FrozenTimeProvider(utcNow));
+        stateMachine.HoldPowerKey();
+        Assert.True(stateMachine.ActivateSelectedMenuItem());
+        stateMachine.MoveSelectionDown();
+        Assert.True(stateMachine.ActivateCurrentSelection());
+        Assert.Equal(RegisterState.Normal, stateMachine.State);
+        return (registry, stateMachine);
+    }
+
+    private static void AddItem(RegisterStateMachine stateMachine, int collectorNumber, string price)
+    {
+        foreach (var character in price)
+        {
+            Assert.True(stateMachine.InputSaleAmountDigit(character - '0'));
+        }
+
+        Assert.True(stateMachine.RegisterSaleItem(collectorNumber));
+    }
+
+    private static string DisplayItem(int collectorNumber, int amount)
+    {
+        var label = $"GYŰJTŐ{collectorNumber}";
+        var amountText = $"{amount}Ft";
+        return $"{label}{amountText.PadLeft(RegisterStateMachine.DisplayColumns - label.Length)}";
+    }
+
+    private sealed class FrozenTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+}
