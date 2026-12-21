@@ -299,11 +299,18 @@ public sealed record OpenBusinessDay
         ChangeRegistrationFact registrationFact,
         ReceiptSnapshot receipt,
         BusinessDayStatus status = BusinessDayStatus.Open,
-        DateTimeOffset? closedAt = null)
+        DateTimeOffset? closedAt = null,
+        int openingNumber = 1,
+        IReadOnlyList<SaleRecord>? sales = null)
     {
         if (id == Guid.Empty)
         {
             throw new ArgumentException("A nap azonosítója nem lehet üres.", nameof(id));
+        }
+
+        if (openingNumber < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(openingNumber));
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(cashier);
@@ -337,7 +344,29 @@ public sealed record OpenBusinessDay
             throw new ArgumentException("A regisztrálás ténye nem egyezik a váltóbejegyzésekkel.", nameof(registrationFact));
         }
 
+        var saleArray = (sales ?? Array.Empty<SaleRecord>()).Select(sale =>
+        {
+            ArgumentNullException.ThrowIfNull(sale);
+            return new SaleRecord(
+                sale.Id,
+                sale.Number,
+                sale.OpenedAt,
+                sale.Items,
+                sale.Receipt,
+                sale.PaymentMethod,
+                sale.ClosedAt);
+        }).ToArray();
+        if (saleArray.Where((sale, index) => sale.Number != index + 1).Any() ||
+            saleArray.Select(sale => sale.Id).Distinct().Count() != saleArray.Length ||
+            saleArray.Count(sale => !sale.IsCompleted) > 1 ||
+            saleArray.Take(Math.Max(0, saleArray.Length - 1)).Any(sale => !sale.IsCompleted) ||
+            (status == BusinessDayStatus.Closed && saleArray.Any(sale => !sale.IsCompleted)))
+        {
+            throw new ArgumentException("Az értékesítések sorrendje vagy lezártsága érvénytelen.", nameof(sales));
+        }
+
         Id = id;
+        OpeningNumber = openingNumber;
         BusinessDate = businessDate;
         OpenedAt = openedAt;
         Cashier = cashier;
@@ -345,11 +374,13 @@ public sealed record OpenBusinessDay
         Entries = Array.AsReadOnly(entryArray);
         RegistrationFact = registrationFact;
         Receipt = new ReceiptSnapshot(receipt.Lines);
+        Sales = Array.AsReadOnly(saleArray);
         Status = status;
         ClosedAt = closedAt;
     }
 
     public Guid Id { get; }
+    public int OpeningNumber { get; }
     public DateOnly BusinessDate { get; }
     public DateTimeOffset OpenedAt { get; }
     public string Cashier { get; }
@@ -357,6 +388,8 @@ public sealed record OpenBusinessDay
     public IReadOnlyList<ChangeEntry> Entries { get; }
     public ChangeRegistrationFact RegistrationFact { get; }
     public ReceiptSnapshot Receipt { get; }
+    public IReadOnlyList<SaleRecord> Sales { get; }
+    public SaleRecord? CurrentSale => Sales.LastOrDefault(sale => !sale.IsCompleted);
     public BusinessDayStatus Status { get; }
     public DateTimeOffset? ClosedAt { get; }
 
@@ -372,5 +405,23 @@ public sealed record OpenBusinessDay
         RegistrationFact,
         Receipt,
         BusinessDayStatus.Closed,
-        closedAt);
+        closedAt,
+        OpeningNumber,
+        Sales);
+
+    internal OpenBusinessDay WithSalesAndReceipt(
+        IReadOnlyList<SaleRecord> sales,
+        ReceiptSnapshot receipt) => new(
+            Id,
+            BusinessDate,
+            OpenedAt,
+            Cashier,
+            InitialMode,
+            Entries,
+            RegistrationFact,
+            receipt,
+            Status,
+            ClosedAt,
+            OpeningNumber,
+            sales);
 }

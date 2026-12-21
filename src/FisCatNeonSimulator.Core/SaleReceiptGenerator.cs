@@ -1,0 +1,120 @@
+using System.Globalization;
+
+namespace FisCatNeonSimulator.Core;
+
+public static class SaleReceiptGenerator
+{
+    public static ReceiptSnapshot GenerateOpen(IReadOnlyList<SaleItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var lines = GenerateOpenLines(items);
+        return new ReceiptSnapshot(lines);
+    }
+
+    public static ReceiptSnapshot GenerateCompleted(SaleRecord sale, int openingNumber, string cashier)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(openingNumber);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cashier);
+        if (!sale.IsCompleted)
+        {
+            throw new ArgumentException("A végleges bizonylathoz lezárt értékesítés szükséges.", nameof(sale));
+        }
+
+        var lines = GenerateOpenLines(sale.Items);
+        lines.Add(new string('-', ReceiptHeader.MaximumLineLength));
+        lines.Add(AlignColumns("ÖSSZESEN:", $"{FormatAmount(sale.Subtotal.Value)} Ft"));
+        lines.Add(new string('-', ReceiptHeader.MaximumLineLength));
+
+        if (sale.PaymentMethod == SalePaymentMethod.Cash)
+        {
+            var roundingAdjustment = GetCashRoundingAdjustment(sale.Subtotal.Value);
+            lines.Add(AlignColumns(
+                "KÉSZPÉNZ:",
+                $"{FormatAmount(sale.Subtotal.Value + roundingAdjustment)} Ft"));
+            if (roundingAdjustment != 0m)
+            {
+                var sign = roundingAdjustment > 0m ? "+" : string.Empty;
+                lines.Add(AlignColumns(
+                    "KEREKÍTÉS:",
+                    $"{sign}{FormatAmount(roundingAdjustment)} Ft"));
+            }
+
+            lines.Add(AlignColumns("VISSZAJÁRÓ:", "0 Ft"));
+        }
+        else
+        {
+            lines.Add(AlignColumns("BANKKÁRTYA:", $"{FormatAmount(sale.Subtotal.Value)} Ft"));
+        }
+
+        lines.Add(AlignColumns("PÉNZTÁROS:", cashier));
+        lines.Add(string.Empty);
+        lines.Add(AlignColumns("NYUGTASZÁM:", $"{sale.Number:0000}/{openingNumber:000000}"));
+        var closedAt = sale.ClosedAt!.Value;
+        lines.Add(AlignColumns(
+            DateOnly.FromDateTime(closedAt.DateTime).ToString("yyyy.MM.dd.", CultureInfo.InvariantCulture),
+            closedAt.ToString("HH:mm", CultureInfo.InvariantCulture)));
+        lines.Add(string.Empty);
+        lines.Add(CenterLine($"NAV ELLENŐRZŐ KÓD: {sale.Id.ToString("N")[..5].ToUpperInvariant()}"));
+        lines.Add(CenterLine("AP A00000000"));
+        lines.Add(CenterLine("-----NEM ADÓÜGYI BIZONYLAT-----"));
+        return new ReceiptSnapshot(lines);
+    }
+
+    public static decimal GetCashRoundingAdjustment(decimal total)
+    {
+        var lastDigit = (int)(total % 10m);
+        return lastDigit switch
+        {
+            1 or 2 => -lastDigit,
+            3 or 4 => 5 - lastDigit,
+            6 or 7 => 5 - lastDigit,
+            8 or 9 => 10 - lastDigit,
+            _ => 0m
+        };
+    }
+
+    private static List<string> GenerateOpenLines(IReadOnlyList<SaleItem> items)
+    {
+        var lines = new List<string>(ReceiptHeader.BusinessLines)
+        {
+            string.Empty,
+            CenterLine("----------   NYUGTA   ----------")
+        };
+        lines.AddRange(items.Select(FormatItemLine));
+        return lines;
+    }
+
+    private static string FormatItemLine(SaleItem item)
+    {
+        var amount = $"{FormatAmount(item.Amount.Value)} {item.CollectorCode}00";
+        return AlignColumns($"GYŰJTŐ {item.CollectorNumber}", amount);
+    }
+
+    private static string FormatAmount(decimal amount)
+    {
+        return amount.ToString("#,##0", CultureInfo.InvariantCulture).Replace(',', ' ');
+    }
+
+    private static string CenterLine(string text)
+    {
+        if (text.Length > ReceiptHeader.MaximumLineLength)
+        {
+            throw new ArgumentException("A középre igazított bizonylatsor nem fér el.", nameof(text));
+        }
+
+        var leftPadding = (ReceiptHeader.MaximumLineLength - text.Length) / 2;
+        return text.PadLeft(leftPadding + text.Length).PadRight(ReceiptHeader.MaximumLineLength);
+    }
+
+    private static string AlignColumns(string left, string right)
+    {
+        if (left.Length + right.Length > ReceiptHeader.MaximumLineLength)
+        {
+            throw new ArgumentException("A bizonylatsor oszlopai nem férnek el egy sorban.");
+        }
+
+        return left.PadRight(ReceiptHeader.MaximumLineLength - right.Length) + right;
+    }
+}

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FisCatNeonSimulator.Core;
 
 public sealed class RegisterStateMachine
@@ -9,13 +11,13 @@ public sealed class RegisterStateMachine
         "A pénztárgép lehetővé teszi a 0 váltópénzzel történő napnyitást, de ez a törvények szerint illegális.";
     private static readonly TimeZoneInfo BusinessTimeZone =
         TimeZoneInfo.FindSystemTimeZoneById("Europe/Budapest");
-    private static readonly IReadOnlyList<RegisterDisplayLine> NormalDisplay =
+    private static readonly IReadOnlyList<RegisterDisplayLine> IdleSalesDisplay =
         Array.AsReadOnly(new[]
         {
-            new RegisterDisplayLine(FormatLine("TESZT"), false),
-            new RegisterDisplayLine(FormatLine("FORINT"), false),
+            new RegisterDisplayLine(FormatLine($"Pénztáros:{CashierName}"), false),
             new RegisterDisplayLine(FormatLine(string.Empty), false),
-            new RegisterDisplayLine(FormatLine(string.Empty), false)
+            new RegisterDisplayLine(FormatLine(string.Empty), false),
+            new RegisterDisplayLine(FormatLine("0".PadLeft(DisplayColumns)), false)
         });
 
     private static readonly IReadOnlyList<RegisterDisplayLine> PoweredOffDisplay =
@@ -33,6 +35,7 @@ public sealed class RegisterStateMachine
     private ConfirmationDialog? _confirmationDialog;
     private MenuDialog? _currencyMenu;
     private NumberInputDialog? _amountInputDialog;
+    private NumberInputDialog? _saleAmountInputDialog;
     private IReadOnlyList<RegisterDisplayLine>? _menuFeedback;
 
     public RegisterStateMachine(
@@ -52,7 +55,11 @@ public sealed class RegisterStateMachine
     public DayOpeningDraft? DayOpeningDraft => _dayOpeningDraft;
     public ConfirmationDialog? ConfirmationDialog => _confirmationDialog;
     public NumberInputDialog? AmountInputDialog => _amountInputDialog;
+    public NumberInputDialog? CurrentAmountInputDialog =>
+        State == RegisterState.DayOpeningAmountEntry ? _amountInputDialog :
+        State == RegisterState.SaleAmountEntry ? _saleAmountInputDialog : null;
     public OpenBusinessDay? ActiveBusinessDay => _businessDayRegistry.ActiveDay;
+    public SaleRecord? ActiveSale => ActiveBusinessDay?.CurrentSale;
     public bool ShouldWarnAboutSkippedChange =>
         State == RegisterState.DayOpeningConfirmation &&
         _dayOpeningDraft?.Step == DayOpeningStep.RegisterChangePrompt &&
@@ -67,7 +74,8 @@ public sealed class RegisterStateMachine
                 .Select(item => new RegisterDisplayLine(FormatLine(item.Text), item.IsSelected))
                 .ToArray(),
             RegisterState.DayOpeningAmountEntry => CreateAmountEntryDisplay(),
-            RegisterState.Normal => NormalDisplay,
+            RegisterState.SaleAmountEntry => CreateSaleAmountEntryDisplay(),
+            RegisterState.Normal => CreateNormalDisplay(),
             RegisterState.StartupMenu when _menuFeedback is not null => _menuFeedback,
             _ => _startupMenu.VisibleItems
                 .Select(item => new RegisterDisplayLine(
@@ -291,6 +299,112 @@ public sealed class RegisterStateMachine
         return true;
     }
 
+    public bool InputSaleAmountDigit(int digit)
+    {
+        if (State == RegisterState.Normal && !BeginSaleAmountEntry())
+        {
+            return false;
+        }
+
+        if (State != RegisterState.SaleAmountEntry ||
+            _saleAmountInputDialog is null ||
+            !_saleAmountInputDialog.AppendDigit(digit))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool InputSaleAmountDoubleZero()
+    {
+        if (State == RegisterState.Normal && !BeginSaleAmountEntry())
+        {
+            return false;
+        }
+
+        return State == RegisterState.SaleAmountEntry &&
+            _saleAmountInputDialog is not null &&
+            _saleAmountInputDialog.AppendDoubleZero();
+    }
+
+    public bool CorrectSaleAmountInput()
+    {
+        return State == RegisterState.SaleAmountEntry &&
+            _saleAmountInputDialog is not null &&
+            _saleAmountInputDialog.Correct();
+    }
+
+    public bool RegisterSaleItem(int collectorNumber)
+    {
+        if (collectorNumber is < 1 or > 10)
+        {
+            throw new ArgumentOutOfRangeException(nameof(collectorNumber));
+        }
+
+        if (State == RegisterState.Normal)
+        {
+            var sale = ActiveBusinessDay?.CurrentSale;
+            if (sale is null || sale.Items[^1].CollectorNumber != collectorNumber)
+            {
+                return false;
+            }
+
+            AppendSaleItem(new SaleItem(collectorNumber, sale.Items[^1].Amount));
+            return true;
+        }
+
+        if (State != RegisterState.SaleAmountEntry || _saleAmountInputDialog is null)
+        {
+            return false;
+        }
+
+        var amountValue = decimal.Parse(
+            _saleAmountInputDialog.RawInput,
+            NumberStyles.None,
+            CultureInfo.InvariantCulture);
+        var amount = CashAmount.Create(Currency.Huf, amountValue);
+        if (ActiveBusinessDay?.CurrentSale is { } currentSale &&
+            currentSale.Subtotal.Value + amount.Value > CashAmount.MaximumAmount)
+        {
+            throw new AmountLimitExceededException();
+        }
+
+        amount = _saleAmountInputDialog.Confirm();
+        AppendSaleItem(new SaleItem(collectorNumber, amount));
+        _saleAmountInputDialog = null;
+        State = RegisterState.Normal;
+        return true;
+    }
+
+    public bool CompleteSale(SalePaymentMethod paymentMethod)
+    {
+        if (!Enum.IsDefined(paymentMethod))
+        {
+            throw new ArgumentOutOfRangeException(nameof(paymentMethod));
+        }
+
+        if (State != RegisterState.Normal ||
+            ActiveBusinessDay is not { CurrentSale: { } sale } day)
+        {
+            return false;
+        }
+
+        var closedAt = GetBusinessTime();
+        var completedSale = sale.Complete(paymentMethod, closedAt, sale.Receipt);
+        var receipt = SaleReceiptGenerator.GenerateCompleted(
+            completedSale,
+            day.OpeningNumber,
+            day.Cashier);
+        completedSale = completedSale.WithReceipt(receipt);
+        if (!_businessDayRegistry.TryUpdateSale(completedSale))
+        {
+            throw new InvalidOperationException("Az értékesítés lezárása nem sikerült.");
+        }
+
+        return true;
+    }
+
     public bool ApproveDayOpeningAmount()
     {
         if (State != RegisterState.DayOpeningAmountEntry ||
@@ -315,7 +429,7 @@ public sealed class RegisterStateMachine
         var draft = _dayOpeningDraft
             ?? throw new InvalidOperationException("Nincs véglegesíthető napnyitás.");
         draft.SetStep(DayOpeningStep.Finalizing);
-        var openedAt = TimeZoneInfo.ConvertTime(_timeProvider.GetUtcNow(), BusinessTimeZone);
+        var openedAt = GetBusinessTime();
         var businessDate = DateOnly.FromDateTime(openedAt.DateTime);
         var receipt = DayOpeningReceiptGenerator.Generate(draft, openedAt);
         if (!_businessDayRegistry.TryFinalize(
@@ -332,6 +446,7 @@ public sealed class RegisterStateMachine
         _confirmationDialog = null;
         _currencyMenu = null;
         _amountInputDialog = null;
+        _saleAmountInputDialog = null;
         State = RegisterState.Normal;
         return true;
     }
@@ -383,6 +498,101 @@ public sealed class RegisterStateMachine
             FormatLine(amount.PadLeft(DisplayColumns))
         };
         return Array.AsReadOnly(lines.Select(line => new RegisterDisplayLine(line, false)).ToArray());
+    }
+
+    private IReadOnlyList<RegisterDisplayLine> CreateSaleAmountEntryDisplay()
+    {
+        var amount = _saleAmountInputDialog?.DisplayValue
+            ?? throw new InvalidOperationException("Az árbevitelhez nincs aktív beviteli dialógus.");
+        if (amount.Length > DisplayColumns)
+        {
+            amount = amount[^DisplayColumns..];
+        }
+
+        var lines = new[]
+        {
+            FormatLine($"Pénztáros:{CashierName}"),
+            FormatLine(string.Empty),
+            FormatLine(string.Empty),
+            FormatLine(amount.PadLeft(DisplayColumns))
+        };
+        return Array.AsReadOnly(lines.Select(line => new RegisterDisplayLine(line, false)).ToArray());
+    }
+
+    private IReadOnlyList<RegisterDisplayLine> CreateNormalDisplay()
+    {
+        if (ActiveBusinessDay?.CurrentSale is not { } sale)
+        {
+            return IdleSalesDisplay;
+        }
+
+        var recentItems = sale.Items.TakeLast(DisplayRows).ToArray();
+        var emptyLineCount = DisplayRows - recentItems.Length;
+        var lines = Enumerable.Repeat(
+                new RegisterDisplayLine(FormatLine(string.Empty), false),
+                emptyLineCount)
+            .Concat(recentItems.Select(item =>
+                new RegisterDisplayLine(FormatSaleDisplayLine(item), false)))
+            .ToArray();
+        return Array.AsReadOnly(lines);
+    }
+
+    private bool BeginSaleAmountEntry()
+    {
+        if (State != RegisterState.Normal || ActiveBusinessDay is null)
+        {
+            return false;
+        }
+
+        _saleAmountInputDialog = new NumberInputDialog(Currency.Huf);
+        State = RegisterState.SaleAmountEntry;
+        return true;
+    }
+
+    private void AppendSaleItem(SaleItem item)
+    {
+        var day = ActiveBusinessDay
+            ?? throw new InvalidOperationException("Értékesítéshez nyitott nap szükséges.");
+        var currentSale = day.CurrentSale;
+        var items = currentSale is null
+            ? new[] { item }
+            : currentSale.Items.Append(item).ToArray();
+        var receipt = SaleReceiptGenerator.GenerateOpen(items);
+        var updatedSale = currentSale is null
+            ? new SaleRecord(
+                Guid.NewGuid(),
+                day.Sales.Count + 1,
+                GetBusinessTime(),
+                items,
+                receipt)
+            : currentSale.WithItems(items, receipt);
+        var saved = currentSale is null
+            ? _businessDayRegistry.TryStartSale(updatedSale)
+            : _businessDayRegistry.TryUpdateSale(updatedSale);
+        if (!saved)
+        {
+            throw new InvalidOperationException("A tétel rögzítése nem sikerült.");
+        }
+    }
+
+    private DateTimeOffset GetBusinessTime()
+    {
+        return TimeZoneInfo.ConvertTime(_timeProvider.GetUtcNow(), BusinessTimeZone);
+    }
+
+    private static string FormatSaleDisplayLine(SaleItem item)
+    {
+        var collectorLabel = $"GYŰJTŐ{item.CollectorNumber}";
+        var amountWidth = DisplayColumns - collectorLabel.Length;
+        var amount = item.Amount.Value
+            .ToString("#,##0", CultureInfo.InvariantCulture)
+            .Replace(',', ' ') + "Ft";
+        if (amount.Length > amountWidth)
+        {
+            amount = item.Amount.Value.ToString("0", CultureInfo.InvariantCulture);
+        }
+
+        return $"{collectorLabel}{amount.PadLeft(amountWidth)}";
     }
 
     private static IReadOnlyList<RegisterDisplayLine> CreateMenuFeedback(string message)

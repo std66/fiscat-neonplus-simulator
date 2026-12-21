@@ -448,8 +448,10 @@ public class RegisterStateMachineTests
         Assert.Empty(registry.ActiveDay.Entries);
         Assert.Equal(new DateOnly(2026, 12, 19), registry.ActiveDay.BusinessDate);
         Assert.Equal(TimeSpan.FromHours(1), registry.ActiveDay.OpenedAt.Offset);
-        Assert.Equal("TESZT", stateMachine.DisplayLines[0].Text.Trim());
-        Assert.Equal("FORINT", stateMachine.DisplayLines[1].Text.Trim());
+        Assert.Equal("Pénztáros:TESZT", stateMachine.DisplayLines[0].Text.TrimEnd());
+        Assert.Equal(string.Empty, stateMachine.DisplayLines[1].Text.Trim());
+        Assert.Equal(string.Empty, stateMachine.DisplayLines[2].Text.Trim());
+        Assert.Equal("0", stateMachine.DisplayLines[3].Text.Trim());
         Assert.DoesNotContain(registry.ActiveDay.Receipt.Lines, line => line.Contains("KÉSZPÉNZ:", StringComparison.Ordinal));
     }
 
@@ -472,7 +474,8 @@ public class RegisterStateMachineTests
         Assert.NotNull(registry.ActiveDay);
         Assert.Equal(ChangeRegistrationFact.Registered, registry.ActiveDay!.RegistrationFact);
         Assert.Equal(CashAmount.Huf(5), Assert.Single(registry.ActiveDay.Entries).Amount);
-        Assert.Equal("TESZT", stateMachine.DisplayLines[0].Text.Trim());
+        Assert.Equal("Pénztáros:TESZT", stateMachine.DisplayLines[0].Text.TrimEnd());
+        Assert.Equal("0", stateMachine.DisplayLines[3].Text.Trim());
     }
 
     [Fact]
