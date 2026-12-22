@@ -44,3 +44,10 @@ Az elemzésben foglald össze a releváns folyamatot és a követelményeket leg
 - a nem tisztázott vagy források között eltérő viselkedések.
 
 Minden érdemi, forrásalapú viselkedési állításhoz adj visszakereshető hivatkozást: kézikönyvnél oldalszámot vagy pontos fájlnevet, videónál a fájl nevét és a tartalomjegyzék szerinti időtartományt; transzkriptnél a fájl nevét. Ne állítsd, hogy egy oldalt, képet vagy videórészletet ellenőriztél, ha ténylegesen nem tudtad elolvasni vagy megtekinteni.
+
+## Mentés
+
+- Minden követelményelemzés teljes eredményét mentsd el Markdown-fájlként a repository `requirements\` könyvtárába, mielőtt az elemzést késznek jelented.
+- A könyvtár hiányában hozd létre. Mentés előtt nézd át a meglévő fájlokat, és azonos témájú elemzés esetén a meglévő dokumentumot frissítsd ahelyett, hogy duplikátumot készítenél; más funkció dokumentumát ne írd felül.
+- Új fájlnál kövesd a meglévő névadási mintát: rövid, leíró, ékezet nélküli kebab-case név és `-requirements.md` utótag, például `kovetkezo-funkcio-requirements.md`. A mentett dokumentumban legyenek benne a követelmények, az elfogadási feltételek, a nyitott kérdések és a fenti forráshivatkozások.
+- A válaszban röviden jelezd a mentett fájl útvonalát.

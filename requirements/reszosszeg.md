@@ -1,0 +1,11 @@
+## Követelményelemzés: Részösszeg
+
+**Forrásból igazolt működés.** A kézikönyv 20. oldalán, a 6.2.4. pontban a Részösszeg gomb az addig bevitt tételek összegét jeleníti meg. A 6.2.6. pont az aktív nyugta összegére alkalmazható kedvezményt és felárat ismerteti. A 34–36. oldali nyugtamintákon nincs külön részösszegsor. A „Értékesítés menete Cashbox Base / Fiscat Neon pénztárgépen” videó 02:51–03:45 közötti része a kijelzőn megjelenő összeget szemlélteti, de a kinyomtatott nyugtát nem; ezért a nyomtatás formátumát egyik áttekintett forrás sem határozza meg.
+
+**Kijelző és műveleti szabályok.** A felhasználó által meghatározott követelmény szerint az aktív nyugtán a Részösszeg a vásárlás addigi összegét mutatja. Üres nyugtán az érték nulla, az aktuális pénznem szerint: 0 Ft vagy 0 EUR. A kijelző utolsó két sora erre szolgál: az utolsó előtti sor balra igazítva „Részösszeg:”, az utolsó sor jobbra igazítva az összeg. Ha előtte az utolsó négy tétel látszott, azok feljebb gördülnek. Ha az utolsó művelet már a Részösszeg volt, az újabb gombnyomás no-op: nem végez új műveletet, és nem hoz létre ismételt nyomtatott sort.
+
+**Nyugta megjelenítése — felhasználói döntés.** A Részösszeg a nyugta aktuális tartalmához fűződik hozzá, egy sorban: balra igazítva `RÉSZ-ÖSSZESEN:`, jobbra igazítva az addigi vásárlás összege, például `1 200`. Az összeg pénznemét a nyugta pénzneme adja; a példa nem tartalmaz pénznemjelölést. A szomszédos, ismételt Részösszeg-gombnyomás nem fűz hozzá újabb azonos sort. Ha közben új tétel kerül a nyugtára, az újabb részösszeg ismét rögzíthető — ez a megadott no-op szabályból következő értelmezés.
+
+**Nyitott részlet.** A kézikönyv nem tisztázza, hogy a részösszegsor hogyan viszonyul a korábbi kedvezményekhez vagy felárakhoz. Az áttekintett források csak az addig bevitt tételek összegét, illetve a nyugta összegére alkalmazható kedvezményt/felárat írják le; ezek elszámolási sorrendjét nem rögzítik. Ezt a részletet nem kezelem igazolt követelményként. A jelenlegi projektleírás egyszerű értékesítést HUF-alapon határoz meg, így az EUR-os nullaérték az elvárt működés része, de az EUR-értékesítés támogatását külön kell kezelni.
+
+**Meglévő állapot.** Az eddigi kódáttekintés szerint a Core már számol `SaleRecord.Subtotal` értéket, de a Részösszeg gomb kijelző-viselkedése hiányzik. Implementáció nem történt.
