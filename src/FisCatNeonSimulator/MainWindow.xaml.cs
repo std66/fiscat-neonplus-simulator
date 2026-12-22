@@ -16,6 +16,7 @@ public partial class MainWindow : Window {
     private const int DecimalSeparatorKeyNumber = 36;
     private const int ConfirmKeyNumber = 40;
     private const int BankCardKeyNumber = 32;
+    private const int SubtotalKeyNumber = 39;
     private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(2);
 
     private static readonly Brush PoweredOffBrush = CreateFrozenBrush(6, 27, 70);
@@ -162,6 +163,13 @@ public partial class MainWindow : Window {
         if (_stateMachine.State == RegisterState.Normal &&
             TryGetCollectorNumber(key.Number, out var repeatedCollectorNumber)) {
             _stateMachine.RegisterSaleItem(repeatedCollectorNumber);
+            UpdateDisplay();
+            return;
+        }
+
+        if (_stateMachine.State == RegisterState.Normal &&
+            key.Number == SubtotalKeyNumber) {
+            _stateMachine.ShowSubtotal();
             UpdateDisplay();
             return;
         }

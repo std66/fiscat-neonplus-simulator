@@ -7,8 +7,26 @@ public static class SaleReceiptGenerator
     public static ReceiptSnapshot GenerateOpen(IReadOnlyList<SaleItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-
         var lines = GenerateOpenLines(items);
+        return new ReceiptSnapshot(lines);
+    }
+
+    public static ReceiptSnapshot AppendOpenItem(ReceiptSnapshot receipt, SaleItem item)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        ArgumentNullException.ThrowIfNull(item);
+
+        var lines = receipt.Lines.Append(FormatItemLine(item)).ToArray();
+        return new ReceiptSnapshot(lines);
+    }
+
+    public static ReceiptSnapshot AppendSubtotal(ReceiptSnapshot receipt, decimal amount)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+
+        var lines = receipt.Lines
+            .Append(AlignColumns("RÉSZ-ÖSSZESEN:", FormatAmount(amount)))
+            .ToArray();
         return new ReceiptSnapshot(lines);
     }
 
@@ -22,7 +40,7 @@ public static class SaleReceiptGenerator
             throw new ArgumentException("A végleges bizonylathoz lezárt értékesítés szükséges.", nameof(sale));
         }
 
-        var lines = GenerateOpenLines(sale.Items);
+        var lines = sale.Receipt.Lines.ToList();
         lines.Add(new string('-', ReceiptHeader.MaximumLineLength));
         lines.Add(AlignColumns("ÖSSZESEN:", $"{FormatAmount(sale.Subtotal.Value)} Ft"));
         lines.Add(new string('-', ReceiptHeader.MaximumLineLength));
