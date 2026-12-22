@@ -1,0 +1,5 @@
+Még egy fontos dologról akartam beszélni, ez pedig a bérleti kód beadása, hogyha valaki bérelt pénztárgépet használ.
+
+Itt megint a bufátnak már vagyunk, és a napnyitással kezdődik a menünk. Itt be kell menni a P módba, ez a programozás mód, és ezen belül pedig meg kell keresni a bérbeadás menüpontot. Elég sokadik, úgyhogy jól le kell menni. Itt van a bérbeadás, belemegyünk a kékkel, és itt ilyenkor feldob egy dátumot. Ez mutatja, hogy meddig van ez a pénztárgép kód nélkül üzemképesen. Tehát ő következöleg február 1-jén le fog blokkolni, hacsak nem adjuk be neki a bérleti kódot. A bérleti kód beadása nagyon egyszerű, itt egyszerűen csak be kell ütni a kódot, ami jelen esetben 8 5 7.
+
+Hosszú sípszóval jelzi, hogy sikerült. Egyéb jelzést nem ad, de ha újra bemegyünk a bérbeadásba, akkor látszik, hogy a dátum az február 1-ről március 1-re ugrott, úgyhogy sikeresen beadtuk neki a kódot. Visszalépés, bal alsóval, egészen a napnyitásig, és lehet kezdeni a munkát.

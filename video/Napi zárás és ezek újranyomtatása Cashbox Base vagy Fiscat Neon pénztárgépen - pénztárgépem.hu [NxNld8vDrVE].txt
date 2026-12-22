@@ -1,0 +1,21 @@
+Jó, nézzük, most jöhet a napzárás.
+Menügombot megnyomjuk,
+és a Z módra lemegyünk.
+És a zárás, mint napzárás.
+Megyen a napzárás, készül egy pénztárjelentés,
+és utána pedig egy napi forgalmi jelentés. A pénztárjelentés azt mondja meg, hogy mennyi készpénzünk, mennyi ütöttünk bankkártyára, utalvány, Széchenyi kártya, satöbbi. A napi forgalmi jelentés pedig azt, hogy áfakulcsok szerinti bontásban mennyiért értékesítettünk. Ugye ez alapján kell adózni, úgyhogy ezt a könyvelőnek szigorúan el kell küldeni,
+rendelkezésére kell bocsátani. Zárásoknak az adatait azt
+nagyon könnyedén ki tudjuk a pénztárgépből szedni.
+Méghozzá
+az AEE adatait, tehát a főmenüben, amikor itt a napnyitást látjuk, tehát zárt napunk van, akkor az AEE adatai menüpontba, hogyha bemegyünk, akkor itt tudjuk lekérni a zárásoknak az adatait.
+A részletes az azt jelenti, hogy minden egyes zárást külön-külön megmutat, az összefoglaló pedig összesíti őket. Hogyha nagyobb időintervallumra
+akarunk, például egy hónapra vagy egy évre, akkor mindenféleképpen az összefoglalót
+használjuk, de hogyha mondjuk egy hétre akarjuk csak lekérni, akkor nyugodtan lehet a részletes.
+Megmutatom mind a kettőt, jó? Részletes összefoglaló az úgy néz ki, hogy mondjuk az elmúlt egy hetet,
+akkor az 2025. 01. 18-tól 2025. 01. 24-ig.
+És akkor itt látszik, hogy január 18-tól január 24-ig, és minden egyes zárásnak egyesével mutatja, hogy az áfakulcsok szerinti összesítését.
+Így.
+Ha meg azt mondjuk, hogy összefoglaló, ugyanerre az időintervallumra, vagy mondjuk lehet akár egész évre, hogy mondjuk legyen 24, 24. 01. 01-től 24. 12. 31-ig.
+Akkor pedig egy rövid összefoglalót kapunk,
+amiben
+az egész éves forgalom látszik.
