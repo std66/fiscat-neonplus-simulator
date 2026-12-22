@@ -37,6 +37,8 @@ public sealed class RegisterStateMachine
     private NumberInputDialog? _amountInputDialog;
     private NumberInputDialog? _saleAmountInputDialog;
     private IReadOnlyList<RegisterDisplayLine>? _menuFeedback;
+    private bool _showSubtotal;
+    private bool _lastOperationWasSubtotal;
 
     public RegisterStateMachine(
         BusinessDayRegistry? businessDayRegistry = null,
@@ -99,6 +101,8 @@ public sealed class RegisterStateMachine
 
         State = State == RegisterState.PoweredOff ? RegisterState.StartupMenu : RegisterState.PoweredOff;
         _menuFeedback = null;
+        _showSubtotal = false;
+        _lastOperationWasSubtotal = false;
         _startupMenu.ResetSelection();
     }
 
@@ -402,6 +406,38 @@ public sealed class RegisterStateMachine
             throw new InvalidOperationException("Az értékesítés lezárása nem sikerült.");
         }
 
+        _showSubtotal = false;
+        _lastOperationWasSubtotal = false;
+        return true;
+    }
+
+    public bool ShowSubtotal()
+    {
+        if (State != RegisterState.Normal)
+        {
+            return false;
+        }
+
+        if (_lastOperationWasSubtotal)
+        {
+            return false;
+        }
+
+        var sale = ActiveBusinessDay?.CurrentSale;
+        if (sale is not null)
+        {
+            var receipt = SaleReceiptGenerator.AppendSubtotal(
+                sale.Receipt,
+                sale.Subtotal.Value);
+            var updatedSale = sale.WithReceipt(receipt);
+            if (!_businessDayRegistry.TryUpdateSale(updatedSale))
+            {
+                throw new InvalidOperationException("A részösszeg rögzítése nem sikerült.");
+            }
+        }
+
+        _showSubtotal = true;
+        _lastOperationWasSubtotal = true;
         return true;
     }
 
@@ -521,6 +557,29 @@ public sealed class RegisterStateMachine
 
     private IReadOnlyList<RegisterDisplayLine> CreateNormalDisplay()
     {
+        if (_showSubtotal)
+        {
+            var subtotalSale = ActiveBusinessDay?.CurrentSale;
+            var amount = subtotalSale?.Subtotal.Value
+                ?? 0m;
+            var amountText = $"{amount.ToString("#,##0", CultureInfo.InvariantCulture).Replace(',', ' ')}Ft";
+            var subtotalRecentItems = subtotalSale?.Items.TakeLast(2).ToArray()
+                ?? Array.Empty<SaleItem>();
+            var subtotalEmptyLineCount = 2 - subtotalRecentItems.Length;
+            var subtotalLines = Enumerable.Repeat(
+                    new RegisterDisplayLine(FormatLine(string.Empty), false),
+                    subtotalEmptyLineCount)
+                .Concat(subtotalRecentItems.Select(item =>
+                    new RegisterDisplayLine(FormatSaleDisplayLine(item), false)))
+                .Concat(new[]
+                {
+                    new RegisterDisplayLine(FormatLine("Részösszeg:"), false),
+                    new RegisterDisplayLine(FormatLine(amountText.PadLeft(DisplayColumns)), false)
+                })
+                .ToArray();
+            return Array.AsReadOnly(subtotalLines);
+        }
+
         if (ActiveBusinessDay?.CurrentSale is not { } sale)
         {
             return IdleSalesDisplay;
@@ -544,6 +603,7 @@ public sealed class RegisterStateMachine
             return false;
         }
 
+        _showSubtotal = false;
         _saleAmountInputDialog = new NumberInputDialog(Currency.Huf);
         State = RegisterState.SaleAmountEntry;
         return true;
@@ -557,7 +617,9 @@ public sealed class RegisterStateMachine
         var items = currentSale is null
             ? new[] { item }
             : currentSale.Items.Append(item).ToArray();
-        var receipt = SaleReceiptGenerator.GenerateOpen(items);
+        var receipt = currentSale is null
+            ? SaleReceiptGenerator.GenerateOpen(items)
+            : SaleReceiptGenerator.AppendOpenItem(currentSale.Receipt, item);
         var updatedSale = currentSale is null
             ? new SaleRecord(
                 Guid.NewGuid(),
@@ -573,6 +635,9 @@ public sealed class RegisterStateMachine
         {
             throw new InvalidOperationException("A tétel rögzítése nem sikerült.");
         }
+
+        _showSubtotal = false;
+        _lastOperationWasSubtotal = false;
     }
 
     private DateTimeOffset GetBusinessTime()

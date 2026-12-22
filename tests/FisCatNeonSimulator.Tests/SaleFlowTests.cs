@@ -129,6 +129,52 @@ public class SaleFlowTests
     }
 
     [Fact]
+    public void SubtotalShowsZeroBeforeFirstItemAndNoopDoesNotDuplicateReceiptLine()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.True(stateMachine.ShowSubtotal());
+        Assert.Equal("Részösszeg:", stateMachine.DisplayLines[^2].Text.TrimEnd());
+        Assert.Equal("0Ft".PadLeft(RegisterStateMachine.DisplayColumns),
+            stateMachine.DisplayLines[^1].Text);
+        Assert.False(stateMachine.ShowSubtotal());
+
+        Assert.True(stateMachine.ActiveBusinessDay!.CurrentSale is null);
+    }
+
+    [Fact]
+    public void SubtotalShowsCurrentAmountAndItemAfterSubtotalAddsAnotherValidSubtotal()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        AddItem(stateMachine, 3, "1500");
+
+        Assert.True(stateMachine.ShowSubtotal());
+        Assert.Equal("Részösszeg:", stateMachine.DisplayLines[^2].Text.TrimEnd());
+        Assert.Equal("1 500Ft".PadLeft(RegisterStateMachine.DisplayColumns),
+            stateMachine.DisplayLines[^1].Text);
+        Assert.False(stateMachine.ShowSubtotal());
+        Assert.Contains(registry.ActiveDay!.Receipt.Lines,
+            line => line.Contains("RÉSZ-ÖSSZESEN:", StringComparison.Ordinal) &&
+                    line.TrimEnd().EndsWith("1 500", StringComparison.Ordinal));
+
+        AddItem(stateMachine, 3, "500");
+        Assert.Equal(2_000m, stateMachine.ActiveSale!.Subtotal.Value);
+        Assert.True(stateMachine.ShowSubtotal());
+        Assert.False(stateMachine.ShowSubtotal());
+
+        var subtotalLines = stateMachine.ActiveSale!.Receipt.Lines
+            .Where(line => line.Contains("RÉSZ-ÖSSZESEN:", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(2, subtotalLines.Length);
+        Assert.Contains(subtotalLines,
+            line => line.TrimEnd().EndsWith("1 500", StringComparison.Ordinal));
+        Assert.Contains(subtotalLines,
+            line => line.TrimEnd().EndsWith("2 000", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void SaleTotalCannotExceedTheSupportedAmountAndPriceCanBeCorrected()
     {
         var (_, stateMachine) = OpenBusinessDay(

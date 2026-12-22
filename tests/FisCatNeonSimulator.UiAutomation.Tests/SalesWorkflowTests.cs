@@ -34,6 +34,45 @@ public sealed class SalesWorkflowTests : UiAutomationTestBase
     }
 
     [TestMethod]
+    public void SubtotalShowsZeroThenCurrentSaleAmountAndDoesNotRepeatAdjacentLine()
+    {
+        OpenZeroChangeBusinessDay();
+
+        PressKeyboardKey("Részösszeg");
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("Részösszeg:", out var zeroDiagnostic),
+            $"Üres nyugtán a részösszeg címkéjének kell megjelennie. {zeroDiagnostic}");
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("0Ft", out var zeroAmountDiagnostic),
+            $"Üres nyugtán a részösszegnek nullának kell lennie. {zeroAmountDiagnostic}");
+        PressKeyboardKey("Részösszeg");
+        Assert.IsFalse(ReadReceiptText().Contains("RÉSZ-ÖSSZESEN:", StringComparison.Ordinal));
+
+        EnterPrice("1500");
+        PressKeyboardKey("Gyűjtő 3 / C");
+        PressKeyboardKey("Részösszeg");
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("1 500Ft", out var subtotalAmountDiagnostic),
+            $"Az aktív nyugta részösszegének meg kell jelennie. {subtotalAmountDiagnostic}");
+        var firstSubtotalReceipt = ReadReceiptText();
+        Assert.AreEqual(
+            1,
+            CountOccurrences(firstSubtotalReceipt, "RÉSZ-ÖSSZESEN:"));
+
+        PressKeyboardKey("Részösszeg");
+        Assert.AreEqual(
+            1,
+            CountOccurrences(ReadReceiptText(), "RÉSZ-ÖSSZESEN:"));
+
+        EnterPrice("500");
+        PressKeyboardKey("Gyűjtő 2 / B");
+        PressKeyboardKey("Részösszeg");
+        Assert.AreEqual(
+            2,
+            CountOccurrences(ReadReceiptText(), "RÉSZ-ÖSSZESEN:"));
+    }
+
+    [TestMethod]
     public void BankCardClosesSaleWithoutCashRoundingOrChange()
     {
         OpenZeroChangeBusinessDay();
