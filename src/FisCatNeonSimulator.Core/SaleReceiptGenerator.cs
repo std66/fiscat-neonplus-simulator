@@ -16,7 +16,29 @@ public static class SaleReceiptGenerator
         ArgumentNullException.ThrowIfNull(receipt);
         ArgumentNullException.ThrowIfNull(item);
 
-        var lines = receipt.Lines.Append(FormatItemLine(item)).ToArray();
+        var lines = receipt.Lines.Concat(FormatItemLines(item)).ToArray();
+        return new ReceiptSnapshot(lines);
+    }
+
+    public static ReceiptSnapshot ReplaceLastOpenItem(
+        ReceiptSnapshot receipt,
+        SaleItem previousItem,
+        SaleItem item)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        ArgumentNullException.ThrowIfNull(previousItem);
+        ArgumentNullException.ThrowIfNull(item);
+
+        var previousLineCount = previousItem.IsQuantityExplicit ? 2 : 1;
+        if (receipt.Lines.Count < previousLineCount)
+        {
+            throw new ArgumentException("A bizonylat nem tartalmazza a lecserélendő tételt.", nameof(receipt));
+        }
+
+        var lines = receipt.Lines
+            .Take(receipt.Lines.Count - previousLineCount)
+            .Concat(FormatItemLines(item))
+            .ToArray();
         return new ReceiptSnapshot(lines);
     }
 
@@ -76,7 +98,6 @@ public static class SaleReceiptGenerator
         lines.Add(string.Empty);
         lines.Add(CenterLine($"NAV ELLENŐRZŐ KÓD: {sale.Id.ToString("N")[..5].ToUpperInvariant()}"));
         lines.Add(CenterLine("AP A00000000"));
-        lines.Add(CenterLine("-----NEM ADÓÜGYI BIZONYLAT-----"));
         return new ReceiptSnapshot(lines);
     }
 
@@ -100,14 +121,25 @@ public static class SaleReceiptGenerator
             string.Empty,
             CenterLine("----------   NYUGTA   ----------")
         };
-        lines.AddRange(items.Select(FormatItemLine));
+        lines.AddRange(items.SelectMany(FormatItemLines));
         return lines;
     }
 
-    private static string FormatItemLine(SaleItem item)
+    private static IReadOnlyList<string> FormatItemLines(SaleItem item)
     {
         var amount = $"{FormatAmount(item.Amount.Value)} {item.CollectorCode}00";
-        return AlignColumns($"GYŰJTŐ {item.CollectorNumber}", amount);
+        var lines = new List<string>();
+        if (item.IsQuantityExplicit)
+        {
+            lines.Add(
+                $"  {item.Quantity} DB * {FormatAmount(item.UnitPrice.Value)} Ft"
+                    .PadRight(ReceiptHeader.MaximumLineLength));
+        }
+
+        lines.Add(item.IsQuantityExplicit
+            ? $"GYŰJTŐ {item.CollectorNumber}      {amount}"
+            : AlignColumns($"GYŰJTŐ {item.CollectorNumber}", amount));
+        return lines;
     }
 
     private static string FormatAmount(decimal amount)

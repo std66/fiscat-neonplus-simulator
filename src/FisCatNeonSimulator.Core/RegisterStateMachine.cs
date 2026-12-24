@@ -36,9 +36,13 @@ public sealed class RegisterStateMachine
     private MenuDialog? _currencyMenu;
     private NumberInputDialog? _amountInputDialog;
     private NumberInputDialog? _saleAmountInputDialog;
+    private int? _pendingSaleQuantity;
     private IReadOnlyList<RegisterDisplayLine>? _menuFeedback;
     private bool _showSubtotal;
     private bool _lastOperationWasSubtotal;
+    private bool _saleQuantityWasRequested;
+    private bool _saleUnitPriceEntered;
+    private bool _lastSaleItemCanRepeat;
 
     public RegisterStateMachine(
         BusinessDayRegistry? businessDayRegistry = null,
@@ -317,6 +321,7 @@ public sealed class RegisterStateMachine
             return false;
         }
 
+        _saleUnitPriceEntered = true;
         return true;
     }
 
@@ -327,9 +332,15 @@ public sealed class RegisterStateMachine
             return false;
         }
 
-        return State == RegisterState.SaleAmountEntry &&
+        var appended = State == RegisterState.SaleAmountEntry &&
             _saleAmountInputDialog is not null &&
             _saleAmountInputDialog.AppendDoubleZero();
+        if (appended)
+        {
+            _saleUnitPriceEntered = true;
+        }
+
+        return appended;
     }
 
     public bool CorrectSaleAmountInput()
@@ -337,6 +348,41 @@ public sealed class RegisterStateMachine
         return State == RegisterState.SaleAmountEntry &&
             _saleAmountInputDialog is not null &&
             _saleAmountInputDialog.Correct();
+    }
+
+    public bool SetSaleQuantityMultiplier()
+    {
+        if (State != RegisterState.SaleAmountEntry ||
+            _saleAmountInputDialog is null ||
+            _saleQuantityWasRequested)
+        {
+            return false;
+        }
+
+        _saleQuantityWasRequested = true;
+        if (!decimal.TryParse(
+                _saleAmountInputDialog.RawInput,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var quantityValue) ||
+            quantityValue <= 0m)
+        {
+            ClearSaleAmountEntry();
+            State = RegisterState.Normal;
+            return false;
+        }
+
+        if (quantityValue > SaleItem.MaximumQuantity)
+        {
+            ClearSaleAmountEntry();
+            State = RegisterState.Normal;
+            throw new SaleQuantityLimitExceededException();
+        }
+
+        _pendingSaleQuantity = (int)quantityValue;
+        _saleAmountInputDialog = new NumberInputDialog(Currency.Huf);
+        _saleUnitPriceEntered = false;
+        return true;
     }
 
     public bool RegisterSaleItem(int collectorNumber)
@@ -349,34 +395,76 @@ public sealed class RegisterStateMachine
         if (State == RegisterState.Normal)
         {
             var sale = ActiveBusinessDay?.CurrentSale;
-            if (sale is null || sale.Items[^1].CollectorNumber != collectorNumber)
+            if (!_lastSaleItemCanRepeat ||
+                sale is null ||
+                sale.Items[^1].CollectorNumber != collectorNumber)
             {
+                _lastSaleItemCanRepeat = false;
                 return false;
             }
 
-            AppendSaleItem(new SaleItem(collectorNumber, sale.Items[^1].Amount));
+            var previousItem = sale.Items[^1];
+            var repeatedItem = new SaleItem(
+                collectorNumber,
+                previousItem.UnitPrice,
+                previousItem.Quantity + 1,
+                isQuantityExplicit: true);
+            if (sale.Subtotal.Value - previousItem.Amount.Value + repeatedItem.Amount.Value >
+                CashAmount.MaximumAmount)
+            {
+                throw new AmountLimitExceededException();
+            }
+
+            var items = sale.Items
+                .Take(sale.Items.Count - 1)
+                .Append(repeatedItem)
+                .ToArray();
+            var receipt = SaleReceiptGenerator.ReplaceLastOpenItem(
+                sale.Receipt,
+                previousItem,
+                repeatedItem);
+            var updatedSale = sale.WithItems(items, receipt);
+            if (!_businessDayRegistry.TryUpdateSale(updatedSale))
+            {
+                throw new InvalidOperationException("A tétel ismételt rögzítése nem sikerült.");
+            }
+
+            _showSubtotal = false;
+            _lastOperationWasSubtotal = false;
             return true;
         }
 
-        if (State != RegisterState.SaleAmountEntry || _saleAmountInputDialog is null)
+        if (State != RegisterState.SaleAmountEntry ||
+            _saleAmountInputDialog is null ||
+            !_saleUnitPriceEntered ||
+            (_saleQuantityWasRequested && !_pendingSaleQuantity.HasValue))
         {
             return false;
         }
 
-        var amountValue = decimal.Parse(
+        var quantity = _pendingSaleQuantity ?? 1;
+        var unitPriceValue = decimal.Parse(
             _saleAmountInputDialog.RawInput,
             NumberStyles.None,
             CultureInfo.InvariantCulture);
-        var amount = CashAmount.Create(Currency.Huf, amountValue);
-        if (ActiveBusinessDay?.CurrentSale is { } currentSale &&
-            currentSale.Subtotal.Value + amount.Value > CashAmount.MaximumAmount)
+        var unitPrice = CashAmount.Create(Currency.Huf, unitPriceValue);
+        var lineTotal = unitPrice.Value * quantity;
+        if (lineTotal > CashAmount.MaximumAmount ||
+            (ActiveBusinessDay?.CurrentSale is { } currentSale &&
+             currentSale.Subtotal.Value + lineTotal > CashAmount.MaximumAmount))
         {
             throw new AmountLimitExceededException();
         }
 
-        amount = _saleAmountInputDialog.Confirm();
-        AppendSaleItem(new SaleItem(collectorNumber, amount));
-        _saleAmountInputDialog = null;
+        unitPrice = _saleAmountInputDialog.Confirm();
+        var item = new SaleItem(
+            collectorNumber,
+            unitPrice,
+            quantity,
+            isQuantityExplicit: _saleQuantityWasRequested);
+
+        AppendSaleItem(item);
+        ClearSaleAmountEntry();
         State = RegisterState.Normal;
         return true;
     }
@@ -408,6 +496,7 @@ public sealed class RegisterStateMachine
 
         _showSubtotal = false;
         _lastOperationWasSubtotal = false;
+        _lastSaleItemCanRepeat = false;
         return true;
     }
 
@@ -438,6 +527,7 @@ public sealed class RegisterStateMachine
 
         _showSubtotal = true;
         _lastOperationWasSubtotal = true;
+        _lastSaleItemCanRepeat = false;
         return true;
     }
 
@@ -545,11 +635,17 @@ public sealed class RegisterStateMachine
             amount = amount[^DisplayColumns..];
         }
 
+        var quantityLine = FormatLine(string.Empty);
+        if (_saleQuantityWasRequested && _pendingSaleQuantity.HasValue)
+        {
+            quantityLine = FormatLine($"X {_pendingSaleQuantity.Value},000");
+        }
+
         var lines = new[]
         {
             FormatLine($"Pénztáros:{CashierName}"),
             FormatLine(string.Empty),
-            FormatLine(string.Empty),
+            quantityLine,
             FormatLine(amount.PadLeft(DisplayColumns))
         };
         return Array.AsReadOnly(lines.Select(line => new RegisterDisplayLine(line, false)).ToArray());
@@ -562,15 +658,16 @@ public sealed class RegisterStateMachine
             var subtotalSale = ActiveBusinessDay?.CurrentSale;
             var amount = subtotalSale?.Subtotal.Value
                 ?? 0m;
-            var amountText = $"{amount.ToString("#,##0", CultureInfo.InvariantCulture).Replace(',', ' ')}Ft";
-            var subtotalRecentItems = subtotalSale?.Items.TakeLast(2).ToArray()
-                ?? Array.Empty<SaleItem>();
-            var subtotalEmptyLineCount = 2 - subtotalRecentItems.Length;
+            var amountText = $"{FormatDisplayAmount(amount)}Ft";
+            var recentLines = CreateRecentSaleDisplayLines(
+                subtotalSale?.Items ?? Array.Empty<SaleItem>(),
+                maximumLines: 2);
+            var emptyLineCount = 2 - recentLines.Count;
             var subtotalLines = Enumerable.Repeat(
                     new RegisterDisplayLine(FormatLine(string.Empty), false),
-                    subtotalEmptyLineCount)
-                .Concat(subtotalRecentItems.Select(item =>
-                    new RegisterDisplayLine(FormatSaleDisplayLine(item), false)))
+                    emptyLineCount)
+                .Concat(recentLines.Select(line =>
+                    new RegisterDisplayLine(line, false)))
                 .Concat(new[]
                 {
                     new RegisterDisplayLine(FormatLine("Részösszeg:"), false),
@@ -585,13 +682,13 @@ public sealed class RegisterStateMachine
             return IdleSalesDisplay;
         }
 
-        var recentItems = sale.Items.TakeLast(DisplayRows).ToArray();
-        var emptyLineCount = DisplayRows - recentItems.Length;
+        var recentItemLines = CreateRecentSaleDisplayLines(sale.Items, DisplayRows);
+        var emptyDisplayLineCount = DisplayRows - recentItemLines.Count;
         var lines = Enumerable.Repeat(
                 new RegisterDisplayLine(FormatLine(string.Empty), false),
-                emptyLineCount)
-            .Concat(recentItems.Select(item =>
-                new RegisterDisplayLine(FormatSaleDisplayLine(item), false)))
+                emptyDisplayLineCount)
+            .Concat(recentItemLines.Select(line =>
+                new RegisterDisplayLine(line, false)))
             .ToArray();
         return Array.AsReadOnly(lines);
     }
@@ -604,6 +701,11 @@ public sealed class RegisterStateMachine
         }
 
         _showSubtotal = false;
+        _lastOperationWasSubtotal = false;
+        _lastSaleItemCanRepeat = false;
+        _pendingSaleQuantity = null;
+        _saleQuantityWasRequested = false;
+        _saleUnitPriceEntered = false;
         _saleAmountInputDialog = new NumberInputDialog(Currency.Huf);
         State = RegisterState.SaleAmountEntry;
         return true;
@@ -638,6 +740,15 @@ public sealed class RegisterStateMachine
 
         _showSubtotal = false;
         _lastOperationWasSubtotal = false;
+        _lastSaleItemCanRepeat = true;
+    }
+
+    private void ClearSaleAmountEntry()
+    {
+        _saleAmountInputDialog = null;
+        _pendingSaleQuantity = null;
+        _saleQuantityWasRequested = false;
+        _saleUnitPriceEntered = false;
     }
 
     private DateTimeOffset GetBusinessTime()
@@ -645,19 +756,62 @@ public sealed class RegisterStateMachine
         return TimeZoneInfo.ConvertTime(_timeProvider.GetUtcNow(), BusinessTimeZone);
     }
 
-    private static string FormatSaleDisplayLine(SaleItem item)
+    private static IReadOnlyList<string> CreateRecentSaleDisplayLines(
+        IReadOnlyList<SaleItem> items,
+        int maximumLines)
     {
-        var collectorLabel = $"GYŰJTŐ{item.CollectorNumber}";
-        var amountWidth = DisplayColumns - collectorLabel.Length;
-        var amount = item.Amount.Value
-            .ToString("#,##0", CultureInfo.InvariantCulture)
-            .Replace(',', ' ') + "Ft";
-        if (amount.Length > amountWidth)
+        var selectedGroups = new List<IReadOnlyList<string>>();
+        var lineCount = 0;
+        foreach (var item in items.Reverse())
         {
-            amount = item.Amount.Value.ToString("0", CultureInfo.InvariantCulture);
+            var itemLines = FormatSaleDisplayLines(item);
+            if (lineCount + itemLines.Count > maximumLines)
+            {
+                break;
+            }
+
+            selectedGroups.Add(itemLines);
+            lineCount += itemLines.Count;
         }
 
-        return $"{collectorLabel}{amount.PadLeft(amountWidth)}";
+        return selectedGroups
+            .AsEnumerable()
+            .Reverse()
+            .SelectMany(group => group)
+            .ToArray();
+    }
+
+    private static IReadOnlyList<string> FormatSaleDisplayLines(SaleItem item)
+    {
+        var label = $"GYŰJTŐ {item.CollectorNumber}";
+        var amountWidth = DisplayColumns - label.Length;
+        var amountText = $"{FormatDisplayAmount(item.Amount.Value)}Ft";
+        if (amountText.Length > amountWidth)
+        {
+            label = $"GYŰJTŐ{item.CollectorNumber}";
+            amountWidth = DisplayColumns - label.Length;
+        }
+
+        if (amountText.Length > amountWidth)
+        {
+            amountText = $"{item.Amount.Value.ToString("0", CultureInfo.InvariantCulture)}Ft";
+        }
+
+        if (amountText.Length > amountWidth)
+        {
+            amountText = item.Amount.Value.ToString("0", CultureInfo.InvariantCulture);
+        }
+
+        var lines = new List<string>
+        {
+            $"{label}{amountText.PadLeft(amountWidth)}"
+        };
+        return lines;
+    }
+
+    private static string FormatDisplayAmount(decimal amount)
+    {
+        return amount.ToString("#,##0", CultureInfo.InvariantCulture).Replace(',', ' ');
     }
 
     private static IReadOnlyList<RegisterDisplayLine> CreateMenuFeedback(string message)

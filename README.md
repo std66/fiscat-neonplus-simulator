@@ -16,6 +16,7 @@ Gyakorlási célú, Windowsos WPF alkalmazás a FisCat Neon+ pénztárgép műk�
 dotnet build FisCatNeonSimulator.slnx
 dotnet test FisCatNeonSimulator.slnx
 dotnet run --project src/FisCatNeonSimulator/FisCatNeonSimulator.csproj
+dotnet run --project src/FisCatNeonSimulator/FisCatNeonSimulator.csproj -- --stay-on-top
 ```
 
 ## Felépítés

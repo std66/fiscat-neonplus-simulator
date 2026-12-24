@@ -11,14 +11,15 @@ public sealed class SalesWorkflowTests : UiAutomationTestBase
         EnterPrice("1500");
         PressKeyboardKey("Gyűjtő 3 / C");
         Assert.IsTrue(
-            WaitForRegisterDisplayText("GYŰJTŐ3", out var itemDisplayDiagnostic),
+            WaitForRegisterDisplayText("GYŰJTŐ 3", out var itemDisplayDiagnostic),
             $"A rögzített tétel gyűjtőjének meg kell jelennie a kijelzőn. {itemDisplayDiagnostic}");
         StringAssert.Contains(ReadReceiptText(), "GYŰJTŐ 3");
         StringAssert.Contains(ReadReceiptText(), "1 500 C00");
 
         PressKeyboardKey("Gyűjtő 3 / C");
         var openReceipt = ReadReceiptText();
-        Assert.AreEqual(2, CountOccurrences(openReceipt, "GYŰJTŐ 3"));
+        Assert.AreEqual(1, CountOccurrences(openReceipt, "GYŰJTŐ 3"));
+        StringAssert.Contains(openReceipt, "2 DB * 1 500 Ft");
 
         PressKeyboardKey("Készpénz összesen");
         var completedReceipt = ReadReceiptText();
@@ -31,6 +32,41 @@ public sealed class SalesWorkflowTests : UiAutomationTestBase
         Assert.IsTrue(
             WaitForRegisterDisplayText("Pénztáros:TESZT", out var idleDisplayDiagnostic),
             $"A nyugta lezárása után az értékesítési kezdőképernyőre kell visszaállni. {idleDisplayDiagnostic}");
+    }
+
+    [TestMethod]
+    public void EntersQuantityAndUnitPriceThenClosesTheReceiptWithLineTotal()
+    {
+        OpenZeroChangeBusinessDay();
+        PressKeyboardKey("4");
+        PressKeyboardKey("Szorzás / fióknyitás");
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("X 4,000", out var quantityDiagnostic),
+            $"A szorzómódnak a darabszámot kell mutatnia. {quantityDiagnostic}");
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("0", out var initialPriceDiagnostic),
+            $"A szorzómód az egységár bevitelére várjon. {initialPriceDiagnostic}");
+
+        PressKeyboardKey("1");
+        PressKeyboardKey("00");
+        PressKeyboardKey("Gyűjtő 3 / C");
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("GYŰJTŐ 3", out var itemDiagnostic),
+            $"A mennyiségi tétel gyűjtőjének meg kell jelennie. {itemDiagnostic}");
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("400Ft", out var totalDiagnostic),
+            $"A kijelzőn a teljes sorérték jelenjen meg. {totalDiagnostic}");
+        StringAssert.Contains(ReadReceiptText(), "  4 DB * 100 Ft");
+        StringAssert.Contains(ReadReceiptText(), "GYŰJTŐ 3      400 C00");
+
+        PressKeyboardKey("Készpénz összesen");
+        var completedReceipt = ReadReceiptText();
+        StringAssert.Contains(completedReceipt, "ÖSSZESEN:");
+        StringAssert.Contains(completedReceipt, "400 Ft");
+        Assert.IsNotNull(WaitForDisplayState("NORMÁL ÁLLAPOT · TESZT · FORINT"));
+        Assert.IsTrue(
+            WaitForRegisterDisplayText("Pénztáros:TESZT", out var idleDisplayDiagnostic),
+            $"A lezárt mennyiségi nyugta után az értékesítés kezdőképernyője jelenjen meg. {idleDisplayDiagnostic}");
     }
 
     [TestMethod]

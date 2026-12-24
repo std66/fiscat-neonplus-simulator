@@ -207,8 +207,7 @@ public sealed class BusinessDayRegistry
             if (existingSale.IsCompleted ||
                 existingSale.Number != sale.Number ||
                 existingSale.OpenedAt != sale.OpenedAt ||
-                sale.Items.Count < existingSale.Items.Count ||
-                !existingSale.Items.SequenceEqual(sale.Items.Take(existingSale.Items.Count)))
+                !HasValidSaleItemUpdate(existingSale.Items, sale.Items))
             {
                 return false;
             }
@@ -218,6 +217,31 @@ public sealed class BusinessDayRegistry
             _history[id] = active.WithSalesAndReceipt(updatedSales, sale.Receipt);
             return true;
         }
+    }
+
+    private static bool HasValidSaleItemUpdate(
+        IReadOnlyList<SaleItem> existingItems,
+        IReadOnlyList<SaleItem> updatedItems)
+    {
+        if (updatedItems.Count >= existingItems.Count &&
+            existingItems.SequenceEqual(updatedItems.Take(existingItems.Count)))
+        {
+            return true;
+        }
+
+        if (existingItems.Count == 0 || updatedItems.Count != existingItems.Count)
+        {
+            return false;
+        }
+
+        var lastIndex = existingItems.Count - 1;
+        var previousItem = existingItems[lastIndex];
+        var updatedLastItem = updatedItems[lastIndex];
+        return existingItems.Take(lastIndex).SequenceEqual(updatedItems.Take(lastIndex)) &&
+            previousItem.CollectorNumber == updatedLastItem.CollectorNumber &&
+            previousItem.UnitPrice == updatedLastItem.UnitPrice &&
+            updatedLastItem.Quantity == previousItem.Quantity + 1 &&
+            updatedLastItem.IsQuantityExplicit;
     }
 
     public IReadOnlyList<OpenBusinessDay> GetHistoryByDate(DateOnly date)

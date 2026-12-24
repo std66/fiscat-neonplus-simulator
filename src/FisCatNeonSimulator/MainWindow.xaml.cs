@@ -17,6 +17,7 @@ public partial class MainWindow : Window {
     private const int ConfirmKeyNumber = 40;
     private const int BankCardKeyNumber = 32;
     private const int SubtotalKeyNumber = 39;
+    private const int SaleQuantityMultiplierKeyNumber = 9;
     private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(2);
 
     private static readonly Brush PoweredOffBrush = CreateFrozenBrush(6, 27, 70);
@@ -29,7 +30,7 @@ public partial class MainWindow : Window {
     [
         "Papírtovábbítás / mérleg beolvasása", "Visszáru", "Menü / pénztáros", "PLU / gyűjtő",
         "Gyűjtő 5 / E", "Gyűjtő 10", "Plusz százalék", "Irányváltás",
-        "Fióknyitás", "7", "8", "9",
+        "Szorzás / fióknyitás", "7", "8", "9",
         "Gyűjtő 4 / D", "Gyűjtő 9", "Mínusz százalék", "Pénz be",
         "Sztornó / nyugta megszakítása", "4", "5", "6",
         "Gyűjtő 3 / C", "Gyűjtő 8", "Euró", "Pénz ki",
@@ -130,12 +131,23 @@ public partial class MainWindow : Window {
             if (key.Number == CorrectionKeyNumber) {
                 _stateMachine.CorrectSaleAmountInput();
             }
+            else if (key.Number == SaleQuantityMultiplierKeyNumber) {
+                try {
+                    _stateMachine.SetSaleQuantityMultiplier();
+                }
+                catch (SaleQuantityLimitExceededException) {
+                    ShowSaleQuantityLimitMessage();
+                }
+            }
             else if (TryGetCollectorNumber(key.Number, out var collectorNumber)) {
                 try {
                     _stateMachine.RegisterSaleItem(collectorNumber);
                 }
                 catch (AmountLimitExceededException) {
                     ShowAmountLimitMessage();
+                }
+                catch (SaleQuantityLimitExceededException) {
+                    ShowSaleQuantityLimitMessage();
                 }
             }
             else {
@@ -162,7 +174,15 @@ public partial class MainWindow : Window {
 
         if (_stateMachine.State == RegisterState.Normal &&
             TryGetCollectorNumber(key.Number, out var repeatedCollectorNumber)) {
-            _stateMachine.RegisterSaleItem(repeatedCollectorNumber);
+            try {
+                _stateMachine.RegisterSaleItem(repeatedCollectorNumber);
+            }
+            catch (AmountLimitExceededException) {
+                ShowAmountLimitMessage();
+            }
+            catch (SaleQuantityLimitExceededException) {
+                ShowSaleQuantityLimitMessage();
+            }
             UpdateDisplay();
             return;
         }
@@ -297,6 +317,15 @@ public partial class MainWindow : Window {
             "Összegkorlát",
             MessageBoxButton.OK,
             MessageBoxImage.Error);
+    }
+
+    private void ShowSaleQuantityLimitMessage() {
+        MessageBox.Show(
+            this,
+            SaleQuantityLimitExceededException.UserMessage,
+            "Mennyiségi korlát",
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
     }
 
     private void UpdateDisplay() {

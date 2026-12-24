@@ -10,12 +10,15 @@ public abstract class UiAutomationTestBase : WindowTest
 {
     protected override ProcessStartInfo CreateProcessStartInfo()
     {
-        return new ProcessStartInfo(
+        var startInfo = new ProcessStartInfo(
             Path.Combine(AppContext.BaseDirectory, "FisCatNeonSimulator.exe"));
+        startInfo.ArgumentList.Add("--stay-on-top");
+        return startInfo;
     }
 
     protected void HoldPowerKey()
     {
+        AssertMainWindowIsTopmost();
         var powerKey = MainWindow.FindFirst(
             TreeScope.Descendants,
             new AndCondition(
@@ -399,6 +402,17 @@ public abstract class UiAutomationTestBase : WindowTest
         return red < 80 && green > 80 && blue > 150;
     }
 
+    private void AssertMainWindowIsTopmost()
+    {
+        const int ExtendedWindowStyle = -20;
+        const int TopmostWindowStyle = 0x00000008;
+        var windowHandle = new IntPtr(MainWindow.Current.NativeWindowHandle);
+        Assert.AreNotEqual(
+            0,
+            GetWindowLong(windowHandle, ExtendedWindowStyle) & TopmostWindowStyle,
+            "A UI-teszteknek indított szimulátorablak legyen topmost.");
+    }
+
     private static void SendMouseInput(uint flags)
     {
         var input = new Input
@@ -420,6 +434,9 @@ public abstract class UiAutomationTestBase : WindowTest
 
     [DllImport("gdi32.dll", ExactSpelling = true)]
     private static extern uint GetPixel(IntPtr deviceContext, int x, int y);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", ExactSpelling = true)]
+    private static extern int GetWindowLong(IntPtr window, int index);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern bool SetCursorPos(int x, int y);

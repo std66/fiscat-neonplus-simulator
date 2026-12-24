@@ -1,3 +1,4 @@
+using System.Globalization;
 using FisCatNeonSimulator.Core;
 
 namespace FisCatNeonSimulator.Tests;
@@ -24,10 +25,12 @@ public class SaleFlowTests
 
         Assert.Equal(RegisterState.Normal, stateMachine.State);
         Assert.Single(registry.ActiveDay!.Sales);
-        Assert.Equal("GYŰJTŐ3" + "1 500Ft".PadLeft(9), stateMachine.DisplayLines[^1].Text);
+        Assert.Equal(DisplayItem(3, 1_500), stateMachine.DisplayLines[^1].Text);
 
         Assert.True(stateMachine.RegisterSaleItem(3));
-        Assert.Equal(2, registry.ActiveDay!.CurrentSale!.Items.Count);
+        var repeatedItem = Assert.Single(registry.ActiveDay!.CurrentSale!.Items);
+        Assert.Equal(2, repeatedItem.Quantity);
+        Assert.Equal(3_000m, repeatedItem.Amount.Value);
         Assert.False(stateMachine.RegisterSaleItem(2));
 
         Assert.True(stateMachine.InputSaleAmountDigit(1));
@@ -37,9 +40,12 @@ public class SaleFlowTests
         Assert.True(stateMachine.RegisterSaleItem(4));
 
         var sale = Assert.Single(registry.ActiveDay!.Sales);
-        Assert.Equal(new[] { 3, 3, 4 }, sale.Items.Select(item => item.CollectorNumber));
-        Assert.Equal(new[] { 1_500m, 1_500m, 14m }, sale.Items.Select(item => item.Amount.Value));
+        Assert.Equal(new[] { 3, 4 }, sale.Items.Select(item => item.CollectorNumber));
+        Assert.Equal(new[] { 3_000m, 14m }, sale.Items.Select(item => item.Amount.Value));
+        Assert.Equal(new[] { 2, 1 }, sale.Items.Select(item => item.Quantity));
         Assert.Equal(3_014m, sale.Subtotal.Value);
+        Assert.Contains(sale.Receipt.Lines, line =>
+            line.TrimEnd() == "  2 DB * 1 500 Ft");
     }
 
     [Fact]
@@ -71,6 +77,8 @@ public class SaleFlowTests
         Assert.Contains(day.Receipt.Lines, line =>
             line.Contains("NYUGTASZÁM:", StringComparison.Ordinal) &&
             line.TrimEnd().EndsWith("0001/000001", StringComparison.Ordinal));
+        Assert.DoesNotContain(day.Receipt.Lines, line =>
+            line.Contains("NEM ADÓÜGYI BIZONYLAT", StringComparison.Ordinal));
         Assert.Equal(day.Receipt.Render(), sale.Receipt.Render());
         Assert.Null(day.CurrentSale);
         Assert.Equal(RegisterState.Normal, stateMachine.State);
@@ -126,6 +134,79 @@ public class SaleFlowTests
         Assert.Equal(
             Enumerable.Range(2, 4).Select(itemNumber => DisplayItem(itemNumber, itemNumber)),
             stateMachine.DisplayLines.Select(line => line.Text));
+    }
+
+    [Fact]
+    public void QuantityMultiplierRegistersUnitPriceAndLineTotalAndFormatsReceipt()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.True(stateMachine.InputSaleAmountDigit(4));
+        Assert.True(stateMachine.SetSaleQuantityMultiplier());
+        Assert.Equal("X 4,000", stateMachine.DisplayLines[2].Text.TrimEnd());
+        Assert.Equal("0".PadLeft(RegisterStateMachine.DisplayColumns),
+            stateMachine.DisplayLines[3].Text);
+        Assert.True(stateMachine.InputSaleAmountDigit(1));
+        Assert.True(stateMachine.InputSaleAmountDoubleZero());
+        Assert.True(stateMachine.RegisterSaleItem(3));
+
+        var sale = Assert.Single(registry.ActiveDay!.Sales);
+        var item = Assert.Single(sale.Items);
+        Assert.Equal(4, item.Quantity);
+        Assert.Equal(100m, item.UnitPrice.Value);
+        Assert.Equal(400m, item.Amount.Value);
+        Assert.Equal(400m, sale.Subtotal.Value);
+        Assert.Contains(sale.Receipt.Lines, line =>
+            line.TrimEnd() == "  4 DB * 100 Ft");
+        Assert.Contains(sale.Receipt.Lines, line =>
+            line.TrimEnd() == "GYŰJTŐ 3      400 C00");
+        Assert.Equal("GYŰJTŐ 3   400Ft", stateMachine.DisplayLines[^1].Text);
+    }
+
+    [Fact]
+    public void MaximumQuantityIsAcceptedAndQuantityAboveLimitDoesNotCreateSale()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.True(stateMachine.InputSaleAmountDigit(1));
+        Assert.True(stateMachine.InputSaleAmountDoubleZero());
+        Assert.True(stateMachine.SetSaleQuantityMultiplier());
+        Assert.True(stateMachine.InputSaleAmountDigit(1));
+        Assert.True(stateMachine.RegisterSaleItem(1));
+        Assert.Equal(100, Assert.Single(registry.ActiveDay!.CurrentSale!.Items).Quantity);
+        Assert.Equal(100m, registry.ActiveDay.CurrentSale.Subtotal.Value);
+        Assert.Throws<SaleQuantityLimitExceededException>(
+            () => stateMachine.RegisterSaleItem(1));
+        Assert.Equal(100, Assert.Single(registry.ActiveDay.CurrentSale.Items).Quantity);
+
+        Assert.True(stateMachine.InputSaleAmountDigit(1));
+        Assert.True(stateMachine.InputSaleAmountDigit(0));
+        Assert.True(stateMachine.InputSaleAmountDigit(1));
+        Assert.Throws<SaleQuantityLimitExceededException>(
+            () => stateMachine.SetSaleQuantityMultiplier());
+
+        Assert.Equal(RegisterState.Normal, stateMachine.State);
+        Assert.Single(registry.ActiveDay.CurrentSale!.Items);
+        Assert.Equal(100m, registry.ActiveDay.CurrentSale.Subtotal.Value);
+    }
+
+    [Fact]
+    public void ZeroQuantityCannotBeConfirmedOrAddedToReceipt()
+    {
+        var (registry, stateMachine) = OpenBusinessDay(
+            new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.True(stateMachine.InputSaleAmountDigit(0));
+        Assert.False(stateMachine.SetSaleQuantityMultiplier());
+        Assert.False(stateMachine.RegisterSaleItem(3));
+        Assert.Equal(RegisterState.Normal, stateMachine.State);
+        Assert.Null(registry.ActiveDay!.CurrentSale);
+
+        Assert.True(stateMachine.InputSaleAmountDigit(5));
+        Assert.True(stateMachine.RegisterSaleItem(3));
+        Assert.Equal(5m, Assert.Single(registry.ActiveDay.CurrentSale!.Items).Amount.Value);
     }
 
     [Fact]
@@ -256,8 +337,11 @@ public class SaleFlowTests
 
     private static string DisplayItem(int collectorNumber, int amount)
     {
-        var label = $"GYŰJTŐ{collectorNumber}";
-        var amountText = $"{amount}Ft";
+        var label = $"GYŰJTŐ {collectorNumber}";
+        var formattedAmount = amount
+            .ToString("#,##0", CultureInfo.InvariantCulture)
+            .Replace(',', ' ');
+        var amountText = $"{formattedAmount}Ft";
         return $"{label}{amountText.PadLeft(RegisterStateMachine.DisplayColumns - label.Length)}";
     }
 
