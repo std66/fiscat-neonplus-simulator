@@ -6,27 +6,60 @@ public enum SalePaymentMethod
     BankCard
 }
 
+public sealed class SaleQuantityLimitExceededException : Exception
+{
+    public const string UserMessage =
+        "A szimulátor legfeljebb 100 darabos mennyiséget támogat.";
+
+    public SaleQuantityLimitExceededException()
+        : base(UserMessage)
+    {
+    }
+}
+
 public sealed record SaleItem
 {
-    public SaleItem(int collectorNumber, CashAmount amount)
+    public const int MaximumQuantity = 100;
+
+    public SaleItem(
+        int collectorNumber,
+        CashAmount unitPrice,
+        int quantity = 1,
+        bool isQuantityExplicit = false)
     {
         if (collectorNumber is < 1 or > 10)
         {
             throw new ArgumentOutOfRangeException(nameof(collectorNumber));
         }
 
-        ArgumentNullException.ThrowIfNull(amount);
-        if (amount.Currency != Currency.Huf)
+        ArgumentNullException.ThrowIfNull(unitPrice);
+        if (unitPrice.Currency != Currency.Huf)
         {
-            throw new ArgumentException("Az egyszerű értékesítés csak forintösszeget fogad.", nameof(amount));
+            throw new ArgumentException("Az egyszerű értékesítés csak forintösszeget fogad.", nameof(unitPrice));
+        }
+
+        if (quantity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "A mennyiségnek pozitív egésznek kell lennie.");
+        }
+
+        if (quantity > MaximumQuantity)
+        {
+            throw new SaleQuantityLimitExceededException();
         }
 
         CollectorNumber = collectorNumber;
-        Amount = amount;
+        UnitPrice = unitPrice;
+        Quantity = quantity;
+        IsQuantityExplicit = isQuantityExplicit || quantity > 1;
+        Amount = CashAmount.Create(Currency.Huf, unitPrice.Value * quantity);
     }
 
     public int CollectorNumber { get; }
     public char CollectorCode => (char)('A' + CollectorNumber - 1);
+    public CashAmount UnitPrice { get; }
+    public int Quantity { get; }
+    public bool IsQuantityExplicit { get; }
     public CashAmount Amount { get; }
 }
 
@@ -71,7 +104,11 @@ public sealed record SaleRecord
         Items = Array.AsReadOnly(items.Select(item =>
         {
             ArgumentNullException.ThrowIfNull(item);
-            return new SaleItem(item.CollectorNumber, item.Amount);
+            return new SaleItem(
+                item.CollectorNumber,
+                item.UnitPrice,
+                item.Quantity,
+                item.IsQuantityExplicit);
         }).ToArray());
         Receipt = new ReceiptSnapshot(receipt.Lines);
         PaymentMethod = paymentMethod;
